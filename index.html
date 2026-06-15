@@ -497,6 +497,11 @@
     gap: 6px;
     flex-wrap: wrap;
   }
+  #paletteCycleBtn:hover {
+    background: var(--panel) !important;
+    border-color: var(--indigo) !important;
+    box-shadow: 0 0 8px rgba(99, 102, 241, 0.2);
+    }
 
   .pal-btn {
     width: 28px; height: 28px;
@@ -902,9 +907,9 @@
         <div class="control-group">
           <div class="control-label">
             <span class="control-name">Grid Scale</span>
-            <span class="control-val" id="scaleVal">70</span>
+            <span class="control-val" id="scaleVal">130</span>
           </div>
-          <input type="range" id="scaleSlider" min="20" max="120" step="1" value="70">
+          <input type="range" id="scaleSlider" min="20" max="250" step="1" value="130">
         </div>
         <div class="control-group">
           <div class="control-label">
@@ -929,11 +934,6 @@
             <span class="toggle-track"></span>
           </label>
         </div>
-        <div class="sep" style="margin:0"></div>
-        <div>
-          <div class="control-name" style="margin-bottom:9px;">Color Palette</div>
-          <div class="palette-picker" id="palettePicker"></div>
-        </div>
       </div>
     </div>
 
@@ -945,7 +945,17 @@
       <div class="panel-header">
         <div class="panel-dot"></div>
         <div class="panel-label">Live Preview</div>
-        <span style="margin-left:auto;font-size:10px;color:var(--muted);">Hover to inspect</span>
+        <div style="margin-left: auto; display: flex; align-items: center; gap: 12px;">
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); cursor: pointer; user-select: none;">
+            <input type="checkbox" id="downscaleToggle" checked style="accent-color: var(--indigo); cursor: pointer;">
+            Downscale (2x)
+            </label>
+            <button id="paletteCycleBtn" class="mono" style="background: var(--surface); border: 1px solid var(--border2); color: var(--text); font-size: 10px; padding: 4px 8px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 500; transition: all 0.15s;">
+            <span id="palettePreviewPip" style="width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--indigo);"></span>
+            Theme: <span id="paletteNameLabel" style="color: var(--cyan);">Void</span>
+            </button>
+            <span style="font-size:10px;color:var(--muted);">Hover to inspect</span>
+        </div>
       </div>
       <div class="canvas-wrap">
         <canvas id="noiseCanvas"></canvas>
@@ -1128,28 +1138,28 @@ const CELL_DATA = {
 
 const PALETTES = {
   Void: {
-    s0:{r:6,g:4,b:16}, s1:{r:45,g:30,b:90}, s2:{r:168,g:148,b:255},
-    swatch: 'linear-gradient(135deg, #06041080, #2d1e5a, #a894ff)',
+    s0:{r:2,g:1,b:8}, s1:{r:55,g:20,b:140}, s2:{r:190,g:170,b:255},
+    swatch: 'linear-gradient(135deg, #020108, #37148c, #beaaff)',
   },
   Ember: {
-    s0:{r:8,g:3,b:2}, s1:{r:180,g:40,b:12}, s2:{r:255,g:210,b:60},
-    swatch: 'linear-gradient(135deg, #080302, #b4280c, #ffd23c)',
+    s0:{r:3,g:0,b:0}, s1:{r:215,g:30,b:0}, s2:{r:255,g:235,b:90},
+    swatch: 'linear-gradient(135deg, #030000, #d71e00, #ffeb5a)',
   },
   Arctic: {
-    s0:{r:4,g:8,b:20}, s1:{r:22,g:90,b:160}, s2:{r:150,g:230,b:255},
-    swatch: 'linear-gradient(135deg, #040814, #165aa0, #96e6ff)',
+    s0:{r:1,g:3,b:12},s1:{r:10,g:105,b:210}, s2:{r:140,g:245,b:255},
+    swatch: 'linear-gradient(135deg, #01030c, #0a69d2, #8cf5ff)',
   },
   Abyssal: {
-    s0:{r:0,g:0,b:0}, s1:{r:50,g:50,b:50}, s2:{r:240,g:240,b:240},
-    swatch: 'linear-gradient(135deg, #000, #323232, #f0f0f0)',
+    s0:{r:0,g:0,b:0}, s1:{r:35,g:35,b:35}, s2:{r:255,g:255,b:255},
+    swatch: 'linear-gradient(135deg, #000000, #232323, #ffffff)',
   },
   Biolum: {
-    s0:{r:3,g:10,b:12}, s1:{r:6,g:140,b:100}, s2:{r:100,g:255,b:200},
-    swatch: 'linear-gradient(135deg, #030a0c, #068c64, #64ffc8)',
+    s0:{r:0,g:4,b:5}, s1:{r:0,g:170,b:110}, s2:{r:115,g:255,b:230},
+    swatch: 'linear-gradient(135deg, #000405, #00aa6e, #73ffe6)',
   },
   Crimson: {
-    s0:{r:10,g:4,b:12}, s1:{r:160,g:20,b:80}, s2:{r:255,g:160,b:200},
-    swatch: 'linear-gradient(135deg, #0a040c, #a01450, #ffa0c8)',
+    s0:{r:4,g:0,b:4}, s1:{r:195,g:10,b:75}, s2:{r:255,g:155,b:220},
+    swatch: 'linear-gradient(135deg, #040004, #c30a4b, #ff9bdc)',
   },
 };
 
@@ -1181,18 +1191,28 @@ const rangeCursor     = document.getElementById('rangeCursor');
 const currentVal      = document.getElementById('currentVal');
 const spectrumBadge   = document.getElementById('spectrumBadge');
 
-const RENDER_DOWNSCALE = 2;
+let RENDER_DOWNSCALE = 2;
 
 // ─── Canvas resize ────────────────────────────────────────────────────────────
 function resizeCanvas() {
   const parent = canvas.parentNode;
   if (!parent) return;
-  // 1. Extract the actual layout width and height calculated by CSS
+  // 1. Get the real CSS layout sizing of your panel wrapper
   const rect = parent.getBoundingClientRect();
-  // 2. Set the internal low-res rendering buffer bounds
+  // 2. Adjust internal buffer using our dynamic downscale factor
   canvas.width  = Math.floor(rect.width / RENDER_DOWNSCALE);
   canvas.height = Math.floor(rect.height / RENDER_DOWNSCALE);
 }
+// Read the state of our downscale toggle switch
+const downscaleToggle = document.getElementById('downscaleToggle');
+if (downscaleToggle) {
+  downscaleToggle.addEventListener('change', (e) => {
+    RENDER_DOWNSCALE = e.target.checked ? 2 : 1;
+    resizeCanvas();
+    drawNoise();
+  });
+}
+// Initialize canvas sizing
 resizeCanvas();
 window.addEventListener('resize', () => { resizeCanvas(); drawNoise(); });
 
@@ -1212,6 +1232,45 @@ function setupPalettePicker() {
     });
     picker.appendChild(btn);
   });
+}
+// ─── Palette Engine Initialization ───────────────────────────────────────────
+function setupPalettePicker() {
+  const paletteKeys = Object.keys(PALETTES);
+  let currentPaletteIndex = paletteKeys.indexOf(currentPalette);
+  if (currentPaletteIndex === -1) currentPaletteIndex = 0;
+
+  const cycleBtn = document.getElementById('paletteCycleBtn');
+  const pip = document.getElementById('palettePreviewPip');
+  const nameLabel = document.getElementById('paletteNameLabel');
+
+  // Shared function to keep UI tags and pixel ranges synchronized
+  function updatePaletteUI(paletteKey) {
+    const currentPal = PALETTES[paletteKey];
+    
+    if (nameLabel) nameLabel.textContent = paletteKey;
+    
+    if (pip) {
+      pip.style.background = `linear-gradient(135deg, 
+        rgb(${currentPal.s0.r}, ${currentPal.s0.g}, ${currentPal.s0.b}) 0%, 
+        rgb(${currentPal.s2.r}, ${currentPal.s2.g}, ${currentPal.s2.b}) 100%)`;
+    }
+    
+    if (typeof drawNoise === 'function') {
+      drawNoise(); 
+    }
+  }
+
+  // Bind the UI cycling loop directly to the header button
+  if (cycleBtn) {
+    cycleBtn.addEventListener('click', () => {
+      currentPaletteIndex = (currentPaletteIndex + 1) % paletteKeys.length;
+      currentPalette = paletteKeys[currentPaletteIndex]; 
+      updatePaletteUI(currentPalette);
+    });
+  }
+
+  // Run the baseline initial configuration pass
+  updatePaletteUI(paletteKeys[currentPaletteIndex]);
 }
 
 // ─── Cell type tabs ──────────────────────────────────────────────────────────
@@ -1277,9 +1336,13 @@ function drawNoise() {
   const normalize = normalizeCheck.checked;
   const pal = PALETTES[currentPalette];
 
+  // Compensate coordinates based on current downscale factor, ensuring the noise patterns never warp when switching resolutions
+  const scaleModifier = scale / RENDER_DOWNSCALE;
+
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const nx = x / scale, ny = y / scale;
+      // const nx = x / scale, ny = y / scale;
+      const nx = x / scaleModifier, ny = y / scaleModifier;
       const ix = Math.floor(nx), iy = Math.floor(ny);
       let d0 = Infinity, d1 = Infinity, cv = 0;
       for (let dy = -1; dy <= 1; dy++) {
@@ -1323,7 +1386,12 @@ function drawOverlay() {
   const jitter = parseFloat(jitterSlider.value);
   const scale  = parseFloat(scaleSlider.value);
   const offset = parseFloat(offsetSlider.value);
-  const nx = mouseX / scale, ny = mouseY / scale;
+
+  // Apply the same scale calculation adjustment to the inspector
+  const scaleModifier = scale / RENDER_DOWNSCALE;
+  //const nx = mouseX / scale, ny = mouseY / scale;
+  const nx = mouseX / scaleModifier, ny = mouseY / scaleModifier;
+
   const ix = Math.floor(nx), iy = Math.floor(ny);
   let d0 = Infinity, d1 = Infinity, cv = 0;
   let p0 = null, p1 = null;
@@ -1331,9 +1399,12 @@ function drawOverlay() {
     for (let dx = -1; dx <= 1; dx++) {
       const cx = ix + dx, cy = iy + dy;
       const [hx, hy] = hash2D(cx, cy);
-      const fx = (cx + 0.5 + hx * jitter) * scale;
-      const fy = (cy + 0.5 + hy * jitter) * scale;
-      const d = Math.sqrt((mouseX-fx)**2 + (mouseY-fy)**2) / scale;
+    //   const fx = (cx + 0.5 + hx * jitter) * scale;
+    //   const fy = (cy + 0.5 + hy * jitter) * scale;
+    //   const d = Math.sqrt((mouseX-fx)**2 + (mouseY-fy)**2) / scale;
+      const fx = (cx + 0.5 + hx * jitter) * scaleModifier;
+      const fy = (cy + 0.5 + hy * jitter) * scaleModifier;
+      const d = Math.sqrt((mouseX-fx)**2 + (mouseY-fy)**2) / scaleModifier;
       if (d < d0) { d1 = d0; p1 = p0; d0 = d; p0 = {x:fx,y:fy}; cv = hx * 2.0; }
       else if (d < d1) { d1 = d; p1 = {x:fx,y:fy}; }
     }
