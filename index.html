@@ -892,13 +892,13 @@
             <span class="control-name">Jitter Amplitude</span>
             <span class="control-val" id="jitterVal">0.30</span>
           </div>
-          <input type="range" id="jitterSlider" class="primary" min="-2.00" max="2.00" step="0.01" value="0.30" style="--pct:57.5%">
+          <input type="range" id="jitterSlider" class="primary" min="0" max="2.00" step="0.01" value="0.25" style="--pct:15%">
           <div class="slider-ticks">
-            <span class="slider-tick">−2</span>
-            <span class="slider-tick">−1</span>
-            <span class="slider-tick">0</span>
-            <span class="slider-tick">+1</span>
-            <span class="slider-tick">+2</span>
+            <span class="slider-tick">0.0</span>
+            <span class="slider-tick">0.5</span>
+            <span class="slider-tick">1.0</span>
+            <span class="slider-tick">1.5</span>
+            <span class="slider-tick">2.0</span>
           </div>
         </div>
         <div class="sep"></div>
@@ -1476,6 +1476,26 @@ function drawOverlay() {
   currentVal.textContent = out.toFixed(3);
 }
 
+// ─── Continuous Value Interpolation ──────────────────────────────────────────
+function getInterpolatedValue(x, points) {
+  if (!points || points.length === 0) return 0;
+  
+  // Clamp boundaries if jitter absolute value moves outside our [0.0, 0.5] benchmark matrix
+  if (x <= points[0][0]) return points[0][1];
+  if (x >= points[points.length - 1][0]) return points[points.length - 1][1];
+  
+  // Find the current data segment and calculate the exact continuous linear position (lerp)
+  for (let i = 0; i < points.length - 1; i++) {
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    if (x >= p1[0] && x <= p2[0]) {
+      const t = (x - p1[0]) / (p2[0] - p1[0]);
+      return p1[1] + t * (p2[1] - p1[1]);
+    }
+  }
+  return points[points.length - 1][1];
+}
+
 // ─── Right panel update ──────────────────────────────────────────────────────
 function updateRightPanel() {
   const data = CELL_DATA[currentCellType];
@@ -1485,16 +1505,9 @@ function updateRightPanel() {
   formulaDisplay.innerHTML = data.formulaHTML;
   formulaExpl.innerHTML = data.explanation;
 
-  // Compute live bounds based on jitter
-  let maxVal = data.bounds.max;
-  let minVal = data.bounds.min;
-  if (currentCellType === 'Distance') {
-    maxVal = Math.abs(jitter) < 0.1 ? -0.2929 : Math.abs(jitter) <= 0.3 ? -0.10 : 0.2018;
-  } else if (currentCellType === 'Distance2') {
-    minVal = Math.abs(jitter) < 0.1 ? -0.5 : Math.abs(jitter) <= 0.25 ? -0.75 : -1.0;
-  } else if (currentCellType === 'Distance2Sub') {
-    maxVal = Math.abs(jitter) < 0.1 ? 0.0 : Math.abs(jitter) <= 0.25 ? 0.0872 : 0.2272;
-  }
+  // Compute smooth bounds
+  let minVal = getInterpolatedValue(jitter, data.jitterMins);
+  let maxVal = getInterpolatedValue(jitter, data.jitterMaxes);
 
   rangeBoundsText.textContent = `[${minVal.toFixed(3)}, ${maxVal.toFixed(3)}]`;
 
@@ -1676,7 +1689,7 @@ jitterSlider.addEventListener('input', () => {
     jitterVal.style.color = '';        // Restores your original color theme
   }
 
-  const pct = ((v - (-2)) / 4) * 100;
+  const pct = (v / 2) * 100;
   jitterSlider.style.setProperty('--pct', pct + '%');
   updateRightPanel();
   drawNoise();
