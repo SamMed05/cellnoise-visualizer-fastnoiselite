@@ -1,1026 +1,1596 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FastNoise Lite: Cellular Jitter & Range Explainer</title>
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- MathJax -->
-    <script>
-        window.MathJax = {
-            tex: {
-                inlineMath: [['$', '$'], ['\\(', '\\)']],
-                displayMath: [['$$', '$$'], ['\\[', '\\]']]
-            }
-        };
-    </script>
-    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
-    <style>
-        body {
-            background-color: #0f0f13;
-        }
-        /* Custom styling to ensure smooth canvas rendering */
-        canvas {
-            image-rendering: pixelated;
-        }
-        /* Custom scrollbar */
-        ::-webkit-scrollbar {
-            width: 8px;
-        }
-        ::-webkit-scrollbar-track {
-            background: #0f0f13;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #1e293b;
-            border-radius: 4px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #334155;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cellular Noise · Jitter & Range Analyzer of the FastNoise Lite implementation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #080b14;
+    --surface:   #0d1120;
+    --panel:     #111827;
+    --border:    #1e2a3d;
+    --border2:   #253047;
+    --text:      #e2e8f4;
+    --muted:     #6b7fa3;
+    --dim:       #3a4a6b;
+
+    --indigo:    #6366f1;
+    --indigo-lo: rgba(99,102,241,0.12);
+    --indigo-md: rgba(99,102,241,0.25);
+    --cyan:      #22d3ee;
+    --cyan-lo:   rgba(34,211,238,0.10);
+    --amber:     #f59e0b;
+    --amber-lo:  rgba(245,158,11,0.12);
+    --rose:      #f43f5e;
+    --rose-lo:   rgba(244,63,94,0.12);
+    --green:     #34d399;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', system-ui, sans-serif;
+    font-size: 13px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+  /* ── Mono ── */
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  /* ── Header ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    backdrop-filter: blur(12px);
+  }
+
+  .header-icon {
+    width: 32px; height: 32px;
+    background: var(--indigo-md);
+    border: 1px solid rgba(99,102,241,0.35);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .header-title {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text);
+  }
+
+  .header-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+    font-weight: 400;
+  }
+
+  .badge {
+    margin-left: auto;
+    background: var(--indigo-lo);
+    border: 1px solid rgba(99,102,241,0.3);
+    color: var(--indigo);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 3px 8px;
+    border-radius: 100px;
+    font-family: 'JetBrains Mono', monospace;
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+
+  /* ── Main layout ── */
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 240px 1fr 300px;
+    grid-template-rows: minmax(500px, 1fr) auto;
+    gap: 0;
+    max-width: 1300px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 16px;
+    gap: 16px;
+  }
+
+  /* ── Panel Base ── */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .panel-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--indigo);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .panel-body { padding: 16px; }
+
+  /* ── Left Controls Column ── */
+  .col-left {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* ── Center Canvas Column ── */
+  .col-center {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: 100%;
+  }
+  /* force the inner elements of the panel to expand */
+  .col-center > .panel {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Right Analysis Column ── */
+  .col-right {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* ── Bottom Full Row ── */
+  .col-bottom {
+    grid-column: 1 / 4;
+    grid-row: 3;
+  }
+
+  /* ── Canvas ── */
+  #noiseCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+
+  .canvas-wrap {
+    position: relative;
+    background: #000;
+    border-radius: 0 0 12px 12px;
+    overflow: hidden;
+    flex: 1;
+    display: flex;
+  }
+
+  /* ── Inspector HUD ── */
+  #hud {
+    position: absolute;
+    bottom: 12px;
+    right: 12px;
+    width: 200px;
+    background: rgba(8, 11, 20, 0.92);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    padding: 11px 13px;
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+    backdrop-filter: blur(8px);
+  }
+
+  #hud.visible { opacity: 1; }
+
+  .hud-title {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .hud-coord {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--cyan);
+  }
+
+  .hud-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 2.5px 0;
+  }
+
+  .hud-key {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .hud-pip {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .hud-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .hud-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 6px 0;
+  }
+
+  .hud-output-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--cyan);
+    font-weight: 700;
+  }
+
+  /* ── Sliders ── */
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .control-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .control-name {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #9ca8c4;
+  }
+
+  .control-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--cyan);
+    font-weight: 700;
+    background: var(--cyan-lo);
+    border: 1px solid rgba(34,211,238,0.2);
+    border-radius: 5px;
+    padding: 2px 7px;
+    min-width: 44px;
+    text-align: center;
+  }
+
+  .control-val.amber {
+    color: var(--amber);
+    background: var(--amber-lo);
+    border-color: rgba(245,158,11,0.2);
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border2);
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type="range"].primary {
+    background: linear-gradient(to right, var(--indigo) 0%, var(--indigo) var(--pct, 50%), var(--border2) var(--pct, 50%));
+    height: 5px;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: white;
+    border: 2.5px solid var(--indigo);
+    cursor: pointer;
+    box-shadow: 0 0 0 3px rgba(99,102,241,0.2);
+    transition: box-shadow 0.15s;
+  }
+
+  input[type="range"].primary::-webkit-slider-thumb {
+    width: 16px; height: 16px;
+    border: 3px solid var(--indigo);
+    box-shadow: 0 0 0 4px rgba(99,102,241,0.18), 0 2px 6px rgba(0,0,0,0.4);
+  }
+
+  input[type="range"]::-webkit-slider-thumb:hover {
+    box-shadow: 0 0 0 5px rgba(99,102,241,0.25);
+  }
+
+  .slider-ticks {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 1px;
+    margin-top: 2px;
+  }
+
+  .slider-tick {
+    font-size: 9px;
+    color: var(--dim);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ── Cell Type Selector ── */
+  .cell-type-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .cell-btn {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: left;
+    font-family: inherit;
+  }
+
+  .cell-btn:hover {
+    background: var(--indigo-lo);
+    border-color: rgba(99,102,241,0.3);
+    color: var(--text);
+  }
+
+  .cell-btn.active {
+    background: var(--indigo-lo);
+    border-color: rgba(99,102,241,0.5);
+    color: #a5b4fc;
+  }
+
+  .cell-btn-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--border2);
+    flex-shrink: 0;
+    transition: background 0.15s;
+  }
+
+  .cell-btn.active .cell-btn-dot {
+    background: var(--indigo);
+    box-shadow: 0 0 6px rgba(99,102,241,0.6);
+  }
+
+  .cell-btn-formula {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+    margin-left: auto;
+    transition: color 0.15s;
+  }
+
+  .cell-btn.active .cell-btn-formula {
+    color: rgba(99,102,241,0.7);
+  }
+
+  /* ── Toggle ── */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 0;
+  }
+
+  .toggle-label {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #9ca8c4;
+  }
+
+  .toggle-desc {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+
+  .toggle {
+    position: relative;
+    width: 34px; height: 18px;
+    flex-shrink: 0;
+  }
+
+  .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+
+  .toggle-track {
+    position: absolute;
+    inset: 0;
+    background: var(--border2);
+    border-radius: 18px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+
+  .toggle-track::after {
+    content: '';
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: white;
+    transition: transform 0.2s;
+  }
+
+  .toggle input:checked + .toggle-track { background: var(--indigo); }
+  .toggle input:checked + .toggle-track::after { transform: translateX(16px); }
+
+  /* ── Palette Picker ── */
+  .palette-picker {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .pal-btn {
+    width: 28px; height: 28px;
+    border-radius: 6px;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+
+  .pal-btn:hover { transform: scale(1.1); }
+  .pal-btn.active { border-color: white; box-shadow: 0 0 0 2px var(--indigo); }
+
+  /* ── Range Meter ── */
+  .range-bar-outer {
+    position: relative;
+    height: 36px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 8px 0;
+  }
+
+  .range-bar-fill {
+    position: absolute;
+    top: 0; bottom: 0;
+    background: var(--indigo-md);
+    border-right: 1px solid rgba(99,102,241,0.5);
+    border-left: 1px solid rgba(99,102,241,0.5);
+    transition: left 0.25s, right 0.25s;
+  }
+
+  .range-bar-zero {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 1px;
+    background: var(--dim);
+    left: 50%;
+  }
+
+  .range-bar-cursor {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 2px;
+    background: var(--cyan);
+    box-shadow: 0 0 8px var(--cyan);
+    transition: left 0.04s;
+    left: 25%;
+  }
+
+  .range-labels {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 8px;
+    pointer-events: none;
+  }
+
+  .range-lbl {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    color: var(--dim);
+  }
+
+  .range-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 5px;
+  }
+
+  .range-current {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--cyan);
+    font-weight: 700;
+  }
+
+  .range-bounds {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .spectrum-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 100px;
+    /* margin-top: 7px; */
+  }
+
+  /* ── Formula display ── */
+  .formula-block {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+
+  .formula-name {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .formula-expr {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--indigo);
+    letter-spacing: -0.02em;
+    line-height: 1.3;
+  }
+
+  .formula-expr .var-d0 { color: var(--green); }
+  .formula-expr .var-d1 { color: var(--amber); }
+  .formula-expr .var-const { color: var(--muted); }
+
+  /* ── Explanation Text ── */
+  .explanation {
+    font-size: 11.5px;
+    line-height: 1.7;
+    color: #7e93b7;
+  }
+
+  .explanation strong { color: var(--text); font-weight: 600; }
+  .explanation .hl { color: var(--cyan); font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+  .explanation .hlr { color: var(--rose); font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+
+  /* ── Insight cards ── */
+  .insight-card {
+    background: var(--surface);
+    /* border: 1px solid var(--border); */
+    border-radius: 8px;
+    padding: 5px 13px;
+    margin-bottom: 4px;
+    border-left: 2px solid var(--border2);
+  }
+
+  .insight-card.accent { border-left-color: var(--indigo); }
+  .insight-card.warn { border-left-color: var(--amber); }
+  .insight-card.danger { border-left-color: var(--rose); }
+
+  .insight-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+
+  .insight-body {
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.65;
+  }
+
+  /* ── Separator ── */
+  .sep {
+    height: 1px;
+    background: var(--border);
+    margin: 12px 0;
+  }
+
+  /* ── Comparison section ── */
+  #comparison-section {
+    grid-column: 1 / 4;
+  }
+
+  .chart-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+  }
+
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .chart-card-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-align: center;
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .chart-canvas-wrap {
+    position: relative;
+    width: 100%;
+    padding-bottom: 80%;
+  }
+
+  .chart-canvas-wrap canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .chart-range-badge {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--muted);
+    padding: 0 2px;
+  }
+
+  .chart-range-badge .max { color: var(--green); }
+  .chart-range-badge .min { color: var(--rose); }
+
+  /* ── Section legend ── */
+  .legend {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .legend-line {
+    width: 16px;
+    height: 2px;
+    border-radius: 1px;
+  }
+
+  .legend-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+  }
+
+  .legend-sq {
+    width: 8px; height: 8px;
+    border-radius: 2px;
+  }
+
+  /* ── Footer ── */
+  footer {
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    padding: 12px 24px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--dim);
+  }
+
+  @media (max-width: 1100px) {
+    main {
+      grid-template-columns: 220px 1fr;
+      grid-template-rows: auto auto auto;
+    }
+    .col-left { grid-column: 1; grid-row: 1; }
+    .col-center { grid-column: 2; grid-row: 1; }
+    .col-right { grid-column: 1 / 3; grid-row: 2; display: grid; grid-template-columns: 1fr 1fr; }
+    #comparison-section { grid-column: 1 / 3; grid-row: 3; }
+    .chart-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+
+  @media (max-width: 720px) {
+    main {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto;
+    }
+    .col-left, .col-center, .col-right { grid-column: 1; grid-row: auto; }
+    .col-right { display: flex; flex-direction: column; }
+    #comparison-section { grid-column: 1; }
+    .chart-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
 </head>
-<body class="text-slate-100 min-h-screen flex flex-col justify-between font-sans antialiased">
+<body>
 
-    <!-- Header -->
-    <header class="border-b border-slate-800 bg-slate-900/50 backdrop-blur px-6 py-4 sticky top-0 z-10">
-        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <div>
-                <h1 class="text-2xl font-bold bg-gradient-to-r from-teal-400 to-emerald-400 bg-clip-text text-transparent">
-                    FastNoise Lite Cellular Jitter Analyzer
-                </h1>
-                <p class="text-sm text-slate-400 mt-1">
-                    An interactive study on cellular coordinate math, boundary constraints, and range limits.
-                </p>
-            </div>
+<header>
+  <div class="header-icon">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+      <circle cx="4" cy="4" r="1.5" fill="#6366f1"/>
+      <circle cx="12" cy="3" r="1.5" fill="#6366f1"/>
+      <circle cx="7" cy="11" r="1.5" fill="#6366f1"/>
+      <circle cx="13" cy="10" r="1.5" fill="#6366f1"/>
+      <circle cx="3" cy="12" r="1.5" fill="#6366f1"/>
+      <line x1="4" y1="4" x2="7" y2="11" stroke="rgba(99,102,241,0.4)" stroke-width="0.8"/>
+      <line x1="12" y1="3" x2="7" y2="11" stroke="rgba(99,102,241,0.4)" stroke-width="0.8"/>
+      <line x1="7" y1="11" x2="3" y2="12" stroke="rgba(99,102,241,0.4)" stroke-width="0.8"/>
+      <line x1="7" y1="11" x2="13" y2="10" stroke="rgba(99,102,241,0.4)" stroke-width="0.8"/>
+    </svg>
+  </div>
+  <div>
+    <div class="header-title">FastNoise Lite — Cellular Jitter & Range Analyzer</div>
+    <div class="header-sub">Interactive visualization of cellular coordinate math, boundary constraints, and output ranges regarding the <a href="https://github.com/Auburn/FastNoiseLite" style="color: #22d3ee;" target="_blank">FastNoise Lite</a> implementation</div>
+  </div>
+  <div class="badge">FastNoise Lite</div>
+</header>
+
+<main>
+
+  <!-- ─── Left Column: Controls ─── -->
+  <div class="col-left">
+
+    <!-- Cell Output Type -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-label">Output Type</div>
+      </div>
+      <div class="panel-body">
+        <div class="cell-type-grid" id="cellTypeSelectorGroup">
+          <button class="cell-btn" data-value="Distance">
+            <span class="cell-btn-dot"></span>
+            Distance
+            <span class="cell-btn-formula">d₀−1</span>
+          </button>
+          <button class="cell-btn" data-value="Distance2">
+            <span class="cell-btn-dot"></span>
+            Distance2
+            <span class="cell-btn-formula">d₁−1</span>
+          </button>
+          <button class="cell-btn" data-value="Distance2Add">
+            <span class="cell-btn-dot"></span>
+            Distance2Add
+            <span class="cell-btn-formula">avg−1</span>
+          </button>
+          <button class="cell-btn" data-value="Distance2Sub">
+            <span class="cell-btn-dot"></span>
+            Distance2Sub
+            <span class="cell-btn-formula">Δd−1</span>
+          </button>
+          <button class="cell-btn" data-value="CellValue">
+            <span class="cell-btn-dot"></span>
+            CellValue
+            <span class="cell-btn-formula">hash</span>
+          </button>
         </div>
-    </header>
+      </div>
+    </div>
 
-    <!-- Main Workspace -->
-    <main class="flex-grow max-w-7xl w-full mx-auto px-4 py-8 flex flex-col gap-8">
-        
-        <!-- Interactive Section Grid -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            
-            <!-- Left Side: Preview & Canvas + Control Panels -->
-            <div class="lg:col-span-7 flex flex-col gap-6">
-                
-                <!-- Preview Canvas Card -->
-                <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl flex flex-col">
-                    <h2 class="text-lg font-semibold text-slate-200 mb-4 flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 bg-teal-500 rounded-full animate-pulse"></span>
-                        Preview
-                    </h2>
-                    
-                    <div class="relative group flex justify-center items-center bg-slate-900 rounded-lg overflow-hidden border border-slate-800 w-full">
-                        <canvas id="noiseCanvas" class="w-full h-auto max-h-[70vh] cursor-crosshair transition-transform duration-100 rounded-lg"></canvas>
-                        
-                        <div id="inspectorHud" class="absolute bottom-4 left-4 max-w-[250px] w-full bg-slate-900/95 backdrop-blur border border-slate-700/50 rounded-lg p-3 text-xs flex flex-col gap-1 shadow-2xl pointer-events-none transition-opacity duration-200 opacity-0">
-                            <div class="flex justify-between font-bold border-b border-slate-800 pb-1 mb-1 text-slate-300">
-                                <span>CELL INSPECTOR</span>
-                                <span id="hudCoords" class="text-teal-400">X: 0.0, Y: 0.0</span>
-                            </div>
-                            <div class="flex flex-col gap-1 text-[11px]">
-                                <div class="flex justify-between">
-                                    <span>Closest (<span class="text-emerald-400">d<sub>0</sub></span>):</span>
-                                    <span id="hudD0" class="font-mono text-slate-300">0.000</span>
-                                </div>
-                                <div class="flex justify-between">
-                                    <span>2nd Closest (<span class="text-amber-400">d<sub>1</sub></span>):</span>
-                                    <span id="hudD1" class="font-mono text-slate-300">0.000</span>
-                                </div>
-                                <div class="border-t border-slate-800 mt-1 pt-1 font-semibold flex justify-between text-slate-200">
-                                    <span>Output:</span>
-                                    <span id="hudFormula" class="font-mono text-teal-300">0.000</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="text-[11px] text-center text-slate-500 mt-3">
-                        Hover your cursor over the canvas to inspect points and track distances interactively.
-                    </p>
-                </div>
-
-                <!-- Primary Parameters Panel -->
-                <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl flex flex-col gap-6">
-                    <!-- Jitter Slider -->
-                    <div class="flex flex-col">
-                        <div class="flex justify-between items-center mb-2">
-                            <label for="jitterSlider" class="text-sm font-semibold text-slate-300">Jitter Parameter</label>
-                            <span id="jitterVal" class="text-xs font-mono bg-slate-800 px-2 py-0.5 rounded text-teal-400 font-bold">0.30</span>
-                        </div>
-                        <input type="range" id="jitterSlider" min="-2.00" max="2.00" step="0.05" value="0.30" class="w-full accent-teal-500 bg-slate-800 h-1.5 rounded-lg appearance-none cursor-pointer">
-                    </div>
-
-                    <!-- Cell Type Selectors -->
-                    <div class="flex flex-col">
-                        <label class="text-sm font-semibold text-slate-300 mb-2">Cell Output Type</label>
-                        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2" id="cellTypeSelectorGroup">
-                            <button data-value="Distance" class="cell-tab-btn py-2 px-1 text-xs font-semibold rounded-lg border border-slate-700 bg-slate-800 text-slate-400 transition-all hover:bg-slate-750">Distance</button>
-                            <button data-value="Distance2" class="cell-tab-btn py-2 px-1 text-xs font-semibold rounded-lg border border-slate-700 bg-slate-800 text-slate-400 transition-all hover:bg-slate-750">Distance2</button>
-                            <button data-value="Distance2Add" class="cell-tab-btn py-2 px-1 text-xs font-semibold rounded-lg border border-slate-700 bg-slate-800 text-slate-400 transition-all hover:bg-slate-750">Distance2Add</button>
-                            <button data-value="Distance2Sub" class="cell-tab-btn py-2 px-1 text-xs font-semibold rounded-lg border border-slate-700 bg-slate-800 text-slate-400 transition-all hover:bg-slate-750">Distance2Sub</button>
-                            <button data-value="CellValue" class="cell-tab-btn py-2 px-1 text-xs font-semibold rounded-lg border border-slate-700 bg-slate-800 text-slate-400 transition-all hover:bg-slate-750">CellValue</button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Secondary Parameters Panel -->
-                <div class="bg-slate-900 border border-slate-850 rounded-xl p-5 shadow-xl grid grid-cols-1 md:grid-cols-12 gap-6">
-                    
-                    <!-- Sliders Block (Scale & Offset) -->
-                    <div class="md:col-span-8 flex flex-col gap-4">
-                        <!-- Scale Slider -->
-                        <div class="flex flex-col">
-                            <div class="flex justify-between items-center mb-1.5">
-                                <label for="scaleSlider" class="text-xs font-semibold text-slate-400">Visual Grid Scale</label>
-                                <span id="scaleVal" class="text-xs font-mono text-slate-400 font-bold">60</span>
-                            </div>
-                            <input type="range" id="scaleSlider" min="20" max="80" step="1" value="60" class="w-full accent-slate-500 bg-slate-800 h-1 rounded appearance-none cursor-pointer">
-                        </div>
-
-                        <!-- Manual Value Offset Slider -->
-                        <div class="flex flex-col">
-                            <div class="flex justify-between items-center mb-1.5">
-                                <label for="offsetSlider" class="text-xs font-semibold text-slate-400">Manual Output Offset (Additive)</label>
-                                <span id="offsetVal" class="text-xs font-mono text-teal-400 font-bold">+0.00</span>
-                            </div>
-                            <input type="range" id="offsetSlider" min="-1.00" max="1.00" step="0.05" value="0.00" class="w-full accent-teal-500 bg-slate-800 h-1 rounded appearance-none cursor-pointer">
-                        </div>
-                    </div>
-
-                    <!-- Config Elements Block (Normalize, Palette Cycler) -->
-                    <div class="md:col-span-4 flex md:flex-col justify-around items-center border-t md:border-t-0 md:border-l border-slate-800 pt-4 md:pt-0 md:pl-4 gap-4">
-                        <!-- Normalization Toggle -->
-                        <div class="flex items-center gap-3">
-                            <label for="normalizeCheck" class="text-xs font-semibold text-slate-400 select-none cursor-pointer">Normalize [0, 1]</label>
-                            <input type="checkbox" id="normalizeCheck" checked class="w-4 h-4 text-teal-500 border-slate-700 bg-slate-800 rounded focus:ring-teal-500 focus:ring-opacity-25 focus:ring-2 cursor-pointer accent-teal-500">
-                        </div>
-
-                        <!-- Mini Palette Circular Cycler -->
-                        <div class="flex flex-col items-center gap-1.5">
-                            <span class="text-[10px] uppercase font-bold tracking-wider text-slate-500">Color Palette</span>
-                            <button id="paletteCyclerBtn" class="w-10 h-10 rounded-full border-2 border-slate-700 hover:border-teal-400 hover:scale-105 active:scale-95 focus:outline-none transition-all shadow-lg cursor-pointer" style="background: conic-gradient(from 0deg, #000, #808080, #fff);"></button>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- Right Side: Math Breakdown -->
-            <div class="lg:col-span-5 flex flex-col gap-6">
-                
-                <!-- Range Explainer Card -->
-                <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl flex flex-col gap-4">
-                    <h2 class="text-lg font-bold text-slate-200 border-b border-slate-800 pb-3 flex items-center gap-2">
-                        <svg class="w-5 h-5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                        VALUE RANGE
-                    </h2>
-
-                    <!-- Dynamic Math Block -->
-                    <div id="mathCard" class="bg-slate-950 rounded-lg p-4 border border-slate-850">
-                        <div class="text-xs text-slate-400 uppercase tracking-wider font-semibold mb-1">Mathematical Formula</div>
-                        <div id="mathFormulaText" class="text-xl font-mono text-teal-300 font-bold py-2 text-center">
-                            $$f(x) = d_0 - 1.0$$
-                        </div>
-                        <div id="mathExplanation" class="text-xs text-slate-400 leading-relaxed mt-2">
-                            <!-- Filled by JS -->
-                        </div>
-                    </div>
-
-                    <!-- Live Range Meter -->
-                    <div class="bg-slate-950 rounded-lg p-4 border border-slate-850">
-                        <div class="flex justify-between text-xs text-slate-400 uppercase tracking-wider font-semibold mb-2">
-                            <span>Value Spectrum</span>
-                            <span id="rangeBoundsText" class="text-teal-400 font-mono">[-1.0, 0.0]</span>
-                        </div>
-                        
-                        <!-- Progress Bar Range representation -->
-                        <div class="relative w-full h-8 bg-slate-900 rounded border border-slate-800 overflow-hidden mt-3">
-                            <!-- Expected Min-Max bounds shader -->
-                            <div id="rangeFill" class="absolute h-full bg-teal-500/20 border-x border-teal-400/30 transition-all duration-300" style="left: 0%; right: 50%;"></div>
-                            <!-- Current cursor indicator -->
-                            <div id="rangeCurrentCursor" class="absolute top-0 bottom-0 w-0.5 bg-yellow-400 shadow-lg shadow-yellow-400/50 transition-all duration-75" style="left: 25%;"></div>
-                            <!-- Center reference line (0.0) -->
-                            <div class="absolute top-0 bottom-0 w-px bg-slate-700 border-dashed" style="left: 50%;"></div>
-                            
-                            <!-- Labels inside Bar -->
-                            <div class="absolute inset-0 flex justify-between items-center px-3 text-[10px] font-mono text-slate-500 pointer-events-none">
-                                <span>-1.0 (Min)</span>
-                                <span>0.0 (Zero)</span>
-                                <span>+1.0 (Max)</span>
-                            </div>
-                        </div>
-                        
-                        <div class="flex justify-between text-[11px] text-slate-400 mt-2 font-mono">
-                            <span>Current Value: <strong id="currentValLabel" class="text-yellow-400">-0.50</strong></span>
-                            <span id="rangeContextLabel">Strictly Negative Spectrum</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Detailed Parameter Effects Breakdown -->
-                <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
-                    <h3 class="text-sm font-semibold text-slate-300 mb-3 uppercase tracking-wider">Geometric Rules of Cellular Noise</h3>
-                    <div class="space-y-3 text-xs leading-relaxed text-slate-400">
-                        <div class="p-3 bg-slate-950 rounded border-l-2 border-slate-700">
-                            <strong class="text-slate-200 block mb-1">1. The Grid Unit Limit (1.0)</strong>
-                            Each cell block in the noise field is defined as $1.0 \times 1.0$ units square. Distances are evaluated using standard Euclidean distance $\sqrt{\Delta x^2 + \Delta y^2}$.
-                        </div>
-                        <div class="p-3 bg-slate-950 rounded border-l-2 border-slate-700">
-                            <strong class="text-slate-200 block mb-1">2. Constant Offset Subtraction</strong>
-                            FastNoise Lite subtracts $1.0$ from distance outputs. Since the distance $d_0$ to the closest point in a cell is almost always smaller than $1.0$ grid unit, the calculation $d_0 - 1.0$ yields negative values.
-                        </div>
-                        <div class="p-3 bg-slate-950 rounded border-l-2 border-teal-500">
-                            <strong class="text-teal-300 block mb-1">3. How Jitter Breaks the Limit</strong>
-                            If Jitter is $0.0$, points stay locked to cell centers. The maximum distance $d_0$ is at cell corners: $\sqrt{0.5^2 + 0.5^2} \approx 0.707$. Subtract $1.0$, and the max output is $-0.293$ (always negative!). 
-                            <br><br>
-                            But when Jitter goes up, points can drift away from each other. If a point drifts far, the empty gaps grow larger than $1.0$ unit. This allows $d_0$ to exceed $1.0$, pushing the math into positive values!
-                        </div>
-                    </div>
-                </div>
-            </div>
+    <!-- Jitter Slider (primary) -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-label">Primary Parameter</div>
+      </div>
+      <div class="panel-body">
+        <div class="control-group">
+          <div class="control-label">
+            <span class="control-name">Jitter Amplitude</span>
+            <span class="control-val" id="jitterVal">0.30</span>
+          </div>
+          <input type="range" id="jitterSlider" class="primary" min="-2.00" max="2.00" step="0.01" value="0.30" style="--pct:57.5%">
+          <div class="slider-ticks">
+            <span class="slider-tick">−2</span>
+            <span class="slider-tick">−1</span>
+            <span class="slider-tick">0</span>
+            <span class="slider-tick">+1</span>
+            <span class="slider-tick">+2</span>
+          </div>
         </div>
+        <div class="sep"></div>
+        <div class="insight-body" style="font-size:11px">
+          Controls how far each cell's seed point is displaced from its grid center. Artifacts start from <span style="color:var(--cyan);font-family:monospace">0.5</span> upwards, so avoid those values.
+        </div>
+      </div>
+    </div>
 
-        <!-- Section: Comparison Plots Grid -->
-        <section class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
-            <div class="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-800 pb-4 mb-6 gap-4">
-                <div>
-                    <h2 class="text-lg font-bold text-slate-200">CellType resulting range comparison, over jitter value</h2>
-                    <p class="text-xs text-slate-400 mt-1">Observed minimum and maximum boundaries over Jitter values of 0.00, 0.25, and 0.50.</p>
-                </div>
-                <!-- Mini Legend matching the plots -->
-                <div class="flex flex-wrap items-center gap-4 text-xs font-semibold">
-                    <span class="flex items-center gap-1.5">
-                        <span class="w-3 h-3 bg-teal-500/20 border border-teal-500/50 rounded-sm"></span> Value Range
-                    </span>
-                    <span class="flex items-center gap-1.5">
-                        <span class="w-2.5 h-2.5 bg-teal-600 rounded-full"></span> Max Bound
-                    </span>
-                    <span class="flex items-center gap-1.5">
-                        <span class="w-2.5 h-2.5 bg-red-500 rounded-sm"></span> Min Bound
-                    </span>
-                </div>
-            </div>
+    <!-- Secondary sliders -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-label">View Options</div>
+      </div>
+      <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="control-group">
+          <div class="control-label">
+            <span class="control-name">Grid Scale</span>
+            <span class="control-val" id="scaleVal">70</span>
+          </div>
+          <input type="range" id="scaleSlider" min="20" max="120" step="1" value="70">
+        </div>
+        <div class="control-group">
+          <div class="control-label">
+            <span class="control-name">Output Offset</span>
+            <span class="control-val amber" id="offsetVal">+0.00</span>
+          </div>
+          <input type="range" id="offsetSlider" min="-1.00" max="1.00" step="0.01" value="0.00">
+          <div class="slider-ticks">
+            <span class="slider-tick">−1</span>
+            <span class="slider-tick">0</span>
+            <span class="slider-tick">+1</span>
+          </div>
+        </div>
+        <div class="sep" style="margin:0"></div>
+        <div class="toggle-row">
+          <div>
+            <div class="toggle-label">Normalize to [0, 1]</div>
+            <div class="toggle-desc">Maps output for full color range</div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="normalizeCheck" checked>
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+        <div class="sep" style="margin:0"></div>
+        <div>
+          <div class="control-name" style="margin-bottom:9px;">Color Palette</div>
+          <div class="palette-picker" id="palettePicker"></div>
+        </div>
+      </div>
+    </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                
-                <!-- CellValue Plot Card -->
-                <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-col gap-2">
-                    <h3 class="text-xs font-bold text-center text-slate-300 uppercase tracking-wider">CellValue</h3>
-                    <div class="relative w-full h-[140px]">
-                        <svg class="w-full h-full" viewBox="0 0 200 140">
-                            <!-- Background grid lines -->
-                            <line x1="30" y1="20" x2="185" y2="20" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="47.5" x2="185" y2="47.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="75" x2="185" y2="75" stroke="#334155" />
-                            <line x1="30" y1="102.5" x2="185" y2="102.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="130" x2="185" y2="130" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <!-- Y-Axis labels -->
-                            <text x="5" y="23" fill="#64748b" font-size="9" font-family="monospace">1.0</text>
-                            <text x="5" y="78" fill="#64748b" font-size="9" font-family="monospace">0.0</text>
-                            <text x="5" y="133" fill="#64748b" font-size="9" font-family="monospace">-1.0</text>
-                            <!-- X-Axis ticks & labels -->
-                            <line x1="30" y1="130" x2="30" y2="134" stroke="#475569" />
-                            <line x1="107.5" y1="130" x2="107.5" y2="134" stroke="#475569" />
-                            <line x1="185" y1="130" x2="185" y2="134" stroke="#475569" />
-                            <text x="21" y="140" fill="#64748b" font-size="8" font-family="monospace">0.00</text>
-                            <text x="98.5" y="140" fill="#64748b" font-size="8" font-family="monospace">0.25</text>
-                            <text x="176" y="140" fill="#64748b" font-size="8" font-family="monospace">0.50</text>
-                            <!-- Shaded Area Range -->
-                            <polygon points="30,20 107.5,20 185,20 185,130 107.5,130 30,130" fill="#14b8a6" fill-opacity="0.15" />
-                            <!-- Curves lines -->
-                            <polyline points="30,20 107.5,20 185,20" fill="none" stroke="#0d9488" stroke-width="2" />
-                            <polyline points="30,130 107.5,130 185,130" fill="none" stroke="#ef4444" stroke-width="2" />
-                            <!-- Markers -->
-                            <circle cx="30" cy="20" r="3" fill="#0f766e" />
-                            <circle cx="107.5" cy="20" r="3" fill="#0f766e" />
-                            <circle cx="185" cy="20" r="3" fill="#0f766e" />
-                            <rect x="27" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="104.5" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="182" y="127" width="6" height="6" fill="#b91c1c" />
-                        </svg>
-                    </div>
-                </div>
+  </div>
 
-                <!-- Distance Plot Card -->
-                <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-col gap-2">
-                    <h3 class="text-xs font-bold text-center text-slate-300 uppercase tracking-wider">Distance</h3>
-                    <div class="relative w-full h-[140px]">
-                        <svg class="w-full h-full" viewBox="0 0 200 140">
-                            <!-- Background grid lines -->
-                            <line x1="30" y1="20" x2="185" y2="20" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="47.5" x2="185" y2="47.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="75" x2="185" y2="75" stroke="#334155" />
-                            <line x1="30" y1="102.5" x2="185" y2="102.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="130" x2="185" y2="130" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <!-- Y-Axis labels -->
-                            <text x="5" y="23" fill="#64748b" font-size="9" font-family="monospace">1.0</text>
-                            <text x="5" y="78" fill="#64748b" font-size="9" font-family="monospace">0.0</text>
-                            <text x="5" y="133" fill="#64748b" font-size="9" font-family="monospace">-1.0</text>
-                            <!-- X-Axis ticks & labels -->
-                            <line x1="30" y1="130" x2="30" y2="134" stroke="#475569" />
-                            <line x1="107.5" y1="130" x2="107.5" y2="134" stroke="#475569" />
-                            <line x1="185" y1="130" x2="185" y2="134" stroke="#475569" />
-                            <text x="21" y="140" fill="#64748b" font-size="8" font-family="monospace">0.00</text>
-                            <text x="98.5" y="140" fill="#64748b" font-size="8" font-family="monospace">0.25</text>
-                            <text x="176" y="140" fill="#64748b" font-size="8" font-family="monospace">0.50</text>
-                            <!-- Shaded Area Range -->
-                            <polygon points="30,75 107.5,75 185,63.9 185,130 107.5,130 30,130" fill="#14b8a6" fill-opacity="0.15" />
-                            <!-- Curves lines -->
-                            <polyline points="30,75 107.5,75 185,63.9" fill="none" stroke="#0d9488" stroke-width="2" />
-                            <polyline points="30,130 107.5,130 185,130" fill="none" stroke="#ef4444" stroke-width="2" />
-                            <!-- Markers -->
-                            <circle cx="30" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="107.5" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="185" cy="63.9" r="3" fill="#0f766e" />
-                            <rect x="27" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="104.5" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="182" y="127" width="6" height="6" fill="#b91c1c" />
-                        </svg>
-                    </div>
-                </div>
+  <!-- ─── Center Column: Canvas ─── -->
+  <div class="col-center">
+    <div class="panel" style="flex:1;">
+      <div class="panel-header">
+        <div class="panel-dot"></div>
+        <div class="panel-label">Live Preview</div>
+        <span style="margin-left:auto;font-size:10px;color:var(--muted);">Hover to inspect</span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="noiseCanvas"></canvas>
+        <div id="hud">
+          <div class="hud-title">
+            <span>Cell Inspector</span>
+            <span class="hud-coord" id="hudCoords">0.0, 0.0</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-key"><span class="hud-pip" style="background:#34d399"></span>Closest d₀</span>
+            <span class="hud-val" id="hudD0">—</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-key"><span class="hud-pip" style="background:#f59e0b"></span>Second d₁</span>
+            <span class="hud-val" id="hudD1">—</span>
+          </div>
+          <div class="hud-divider"></div>
+          <div class="hud-row">
+            <span class="hud-key" style="font-weight:600;color:var(--text)">Output</span>
+            <span class="hud-output-val" id="hudOutput">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
-                <!-- Distance2 Plot Card -->
-                <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-col gap-2">
-                    <h3 class="text-xs font-bold text-center text-slate-300 uppercase tracking-wider">Distance2</h3>
-                    <div class="relative w-full h-[140px]">
-                        <svg class="w-full h-full" viewBox="0 0 200 140">
-                            <!-- Background grid lines -->
-                            <line x1="30" y1="20" x2="185" y2="20" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="47.5" x2="185" y2="47.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="75" x2="185" y2="75" stroke="#334155" />
-                            <line x1="30" y1="102.5" x2="185" y2="102.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="130" x2="185" y2="130" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <!-- Y-Axis labels -->
-                            <text x="5" y="23" fill="#64748b" font-size="9" font-family="monospace">1.0</text>
-                            <text x="5" y="78" fill="#64748b" font-size="9" font-family="monospace">0.0</text>
-                            <text x="5" y="133" fill="#64748b" font-size="9" font-family="monospace">-1.0</text>
-                            <!-- X-Axis ticks & labels -->
-                            <line x1="30" y1="130" x2="30" y2="134" stroke="#475569" />
-                            <line x1="107.5" y1="130" x2="107.5" y2="134" stroke="#475569" />
-                            <line x1="185" y1="130" x2="185" y2="134" stroke="#475569" />
-                            <text x="21" y="140" fill="#64748b" font-size="8" font-family="monospace">0.00</text>
-                            <text x="98.5" y="140" fill="#64748b" font-size="8" font-family="monospace">0.25</text>
-                            <text x="176" y="140" fill="#64748b" font-size="8" font-family="monospace">0.50</text>
-                            <!-- Shaded Area Range -->
-                            <polygon points="30,75 107.5,61.4 185,47.5 185,130 107.5,116.2 30,102.5" fill="#14b8a6" fill-opacity="0.15" />
-                            <!-- Curves lines -->
-                            <polyline points="30,75 107.5,61.4 185,47.5" fill="none" stroke="#0d9488" stroke-width="2" />
-                            <polyline points="30,102.5 107.5,116.2 185,130" fill="none" stroke="#ef4444" stroke-width="2" />
-                            <!-- Markers -->
-                            <circle cx="30" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="107.5" cy="61.4" r="3" fill="#0f766e" />
-                            <circle cx="185" cy="47.5" r="3" fill="#0f766e" />
-                            <rect x="27" y="99.5" width="6" height="6" fill="#b91c1c" />
-                            <rect x="104.5" y="113.2" width="6" height="6" fill="#b91c1c" />
-                            <rect x="182" y="127" width="6" height="6" fill="#b91c1c" />
-                        </svg>
-                    </div>
-                </div>
+  <!-- ─── Right Column: Analysis ─── -->
+  <div class="col-right">
 
-                <!-- Distance2Add Plot Card -->
-                <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-col gap-2">
-                    <h3 class="text-xs font-bold text-center text-slate-300 uppercase tracking-wider">Distance2Add</h3>
-                    <div class="relative w-full h-[140px]">
-                        <svg class="w-full h-full" viewBox="0 0 200 140">
-                            <!-- Background grid lines -->
-                            <line x1="30" y1="20" x2="185" y2="20" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="47.5" x2="185" y2="47.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="75" x2="185" y2="75" stroke="#334155" />
-                            <line x1="30" y1="102.5" x2="185" y2="102.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="130" x2="185" y2="130" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <!-- Y-Axis labels -->
-                            <text x="5" y="23" fill="#64748b" font-size="9" font-family="monospace">1.0</text>
-                            <text x="5" y="78" fill="#64748b" font-size="9" font-family="monospace">0.0</text>
-                            <text x="5" y="133" fill="#64748b" font-size="9" font-family="monospace">-1.0</text>
-                            <!-- X-Axis ticks & labels -->
-                            <line x1="30" y1="130" x2="30" y2="134" stroke="#475569" />
-                            <line x1="107.5" y1="130" x2="107.5" y2="134" stroke="#475569" />
-                            <line x1="185" y1="130" x2="185" y2="134" stroke="#475569" />
-                            <text x="21" y="140" fill="#64748b" font-size="8" font-family="monospace">0.00</text>
-                            <text x="98.5" y="140" fill="#64748b" font-size="8" font-family="monospace">0.25</text>
-                            <text x="176" y="140" fill="#64748b" font-size="8" font-family="monospace">0.50</text>
-                            <!-- Shaded Area Range -->
-                            <polygon points="30,75 107.5,75 185,63.8 185,130 107.5,116.2 30,102.5" fill="#14b8a6" fill-opacity="0.15" />
-                            <!-- Curves lines -->
-                            <polyline points="30,75 107.5,75 185,63.8" fill="none" stroke="#0d9488" stroke-width="2" />
-                            <polyline points="30,102.5 107.5,116.2 185,130" fill="none" stroke="#ef4444" stroke-width="2" />
-                            <!-- Markers -->
-                            <circle cx="30" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="107.5" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="185" cy="63.8" r="3" fill="#0f766e" />
-                            <rect x="27" y="99.5" width="6" height="6" fill="#b91c1c" />
-                            <rect x="104.5" y="113.2" width="6" height="6" fill="#b91c1c" />
-                            <rect x="182" y="127" width="6" height="6" fill="#b91c1c" />
-                        </svg>
-                    </div>
-                </div>
+    <!-- Formula & Range -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-label">Value Range</div>
+      </div>
+      <div class="panel-body">
+        <!-- Formula -->
+        <div class="formula-block">
+          <div class="formula-name">Active Formula</div>
+          <div class="formula-expr" id="formulaDisplay">
+            <span class="var-d0">d₀</span> <span class="var-const">− 1.0</span>
+          </div>
+        </div>
+        <!-- Explanation -->
+        <div class="explanation" id="formulaExplanation">
+          <!-- filled by JS -->
+        </div>
+        <div class="sep"></div>
+        <!-- Range bar -->
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <span style="font-size:10.5px;font-weight:600;color:var(--muted);">Value Spectrum</span>
+          <span class="mono" style="font-size:11px;color:var(--muted);" id="rangeBoundsText">[−1.0, 0.0]</span>
+        </div>
+        <div class="range-bar-outer">
+          <div class="range-bar-fill" id="rangeFill" style="left:0%;right:50%;"></div>
+          <div class="range-bar-zero"></div>
+          <div class="range-bar-cursor" id="rangeCursor" style="left:25%"></div>
+          <div class="range-labels">
+            <span class="range-lbl">−1</span>
+            <span class="range-lbl">0</span>
+            <span class="range-lbl">+1</span>
+          </div>
+        </div>
+        <div class="range-info">
+          <span style="font-size:11px;color:var(--muted);">Current: <span class="range-current" id="currentVal">—</span></span>
+          <span class="spectrum-badge" id="spectrumBadge">—</span>
+        </div>
+      </div>
+    </div>
 
-                <!-- Distance2Sub Plot Card -->
-                <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-col gap-2">
-                    <h3 class="text-xs font-bold text-center text-slate-300 uppercase tracking-wider">Distance2Sub</h3>
-                    <div class="relative w-full h-[140px]">
-                        <svg class="w-full h-full" viewBox="0 0 200 140">
-                            <!-- Background grid lines -->
-                            <line x1="30" y1="20" x2="185" y2="20" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="47.5" x2="185" y2="47.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="75" x2="185" y2="75" stroke="#334155" />
-                            <line x1="30" y1="102.5" x2="185" y2="102.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="130" x2="185" y2="130" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <!-- Y-Axis labels -->
-                            <text x="5" y="23" fill="#64748b" font-size="9" font-family="monospace">1.0</text>
-                            <text x="5" y="78" fill="#64748b" font-size="9" font-family="monospace">0.0</text>
-                            <text x="5" y="133" fill="#64748b" font-size="9" font-family="monospace">-1.0</text>
-                            <!-- X-Axis ticks & labels -->
-                            <line x1="30" y1="130" x2="30" y2="134" stroke="#475569" />
-                            <line x1="107.5" y1="130" x2="107.5" y2="134" stroke="#475569" />
-                            <line x1="185" y1="130" x2="185" y2="134" stroke="#475569" />
-                            <text x="21" y="140" fill="#64748b" font-size="8" font-family="monospace">0.00</text>
-                            <text x="98.5" y="140" fill="#64748b" font-size="8" font-family="monospace">0.25</text>
-                            <text x="176" y="140" fill="#64748b" font-size="8" font-family="monospace">0.50</text>
-                            <!-- Shaded Area Range -->
-                            <polygon points="30,75 107.5,70.2 185,62.5 185,130 107.5,130 30,130" fill="#14b8a6" fill-opacity="0.15" />
-                            <!-- Curves lines -->
-                            <polyline points="30,75 107.5,70.2 185,62.5" fill="none" stroke="#0d9488" stroke-width="2" />
-                            <polyline points="30,130 107.5,130 185,130" fill="none" stroke="#ef4444" stroke-width="2" />
-                            <!-- Markers -->
-                            <circle cx="30" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="107.5" cy="70.2" r="3" fill="#0f766e" />
-                            <circle cx="185" cy="62.5" r="3" fill="#0f766e" />
-                            <rect x="27" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="104.5" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="182" y="127" width="6" height="6" fill="#b91c1c" />
-                        </svg>
-                    </div>
-                </div>
+    <!-- Geometric Rules -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-label">How it works</div>
+      </div>
+      <div class="panel-body">
+        <div class="insight-card accent">
+          <div class="insight-title">The Grid Unit</div>
+          <div class="insight-body">Each cell is a <span style="color:var(--text);font-family:monospace">1.0 × 1.0</span> unit square. Distances use standard Euclidean metric √(Δx² + Δy²). The cell size is the key reference for all output math.</div>
+        </div>
+        <div class="insight-card warn">
+          <div class="insight-title">Constant −1.0 subtraction</div>
+          <div class="insight-body">FastNoise Lite subtracts <span style="color:var(--amber);font-family:monospace">1.0</span> from distance outputs. Since d₀ is almost always &lt; 1.0 grid unit, the result <span style="color:var(--amber);font-family:monospace">d₀ − 1.0</span> is almost always negative.</div>
+        </div>
+        <div class="insight-card danger">
+          <div class="insight-title">Why Jitter alters the range</div>
+          <div class="insight-body">At Jitter = 0, points sit at cell centers. The maximum d₀ is √(0.5²+0.5²) ≈ <span style="color:var(--rose);font-family:monospace">0.707</span>, so max output = <span style="color:var(--rose);font-family:monospace">−0.293</span>. But with high Jitter, gaps between points can exceed <span style="color:var(--cyan);font-family:monospace">1.0</span> — pushing d₀ above 1.0 and the output into positive territory.</div>
+        </div>
+      </div>
+    </div>
 
-                <!-- Distance2Mul Plot Card -->
-                <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-col gap-2">
-                    <h3 class="text-xs font-bold text-center text-slate-300 uppercase tracking-wider">Distance2Mul</h3>
-                    <div class="relative w-full h-[140px]">
-                        <svg class="w-full h-full" viewBox="0 0 200 140">
-                            <!-- Background grid lines -->
-                            <line x1="30" y1="20" x2="185" y2="20" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="47.5" x2="185" y2="47.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="75" x2="185" y2="75" stroke="#334155" />
-                            <line x1="30" y1="102.5" x2="185" y2="102.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="130" x2="185" y2="130" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <!-- Y-Axis labels -->
-                            <text x="5" y="23" fill="#64748b" font-size="9" font-family="monospace">1.0</text>
-                            <text x="5" y="78" fill="#64748b" font-size="9" font-family="monospace">0.0</text>
-                            <text x="5" y="133" fill="#64748b" font-size="9" font-family="monospace">-1.0</text>
-                            <!-- X-Axis ticks & labels -->
-                            <line x1="30" y1="130" x2="30" y2="134" stroke="#475569" />
-                            <line x1="107.5" y1="130" x2="107.5" y2="134" stroke="#475569" />
-                            <line x1="185" y1="130" x2="185" y2="134" stroke="#475569" />
-                            <text x="21" y="140" fill="#64748b" font-size="8" font-family="monospace">0.00</text>
-                            <text x="98.5" y="140" fill="#64748b" font-size="8" font-family="monospace">0.25</text>
-                            <text x="176" y="140" fill="#64748b" font-size="8" font-family="monospace">0.50</text>
-                            <!-- Shaded Area Range -->
-                            <polygon points="30,75 107.5,75 185,75 185,130 107.5,130 30,130" fill="#14b8a6" fill-opacity="0.15" />
-                            <!-- Curves lines -->
-                            <polyline points="30,75 107.5,75 185,75" fill="none" stroke="#0d9488" stroke-width="2" />
-                            <polyline points="30,130 107.5,130 185,130" fill="none" stroke="#ef4444" stroke-width="2" />
-                            <!-- Markers -->
-                            <circle cx="30" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="107.5" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="185" cy="75" r="3" fill="#0f766e" />
-                            <rect x="27" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="104.5" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="182" y="127" width="6" height="6" fill="#b91c1c" />
-                        </svg>
-                    </div>
-                </div>
+  </div>
 
-                <!-- Distance2Div Plot Card -->
-                <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-col gap-2">
-                    <h3 class="text-xs font-bold text-center text-slate-300 uppercase tracking-wider">Distance2Div</h3>
-                    <div class="relative w-full h-[140px]">
-                        <svg class="w-full h-full" viewBox="0 0 200 140">
-                            <!-- Background grid lines -->
-                            <line x1="30" y1="20" x2="185" y2="20" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="47.5" x2="185" y2="47.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="75" x2="185" y2="75" stroke="#334155" />
-                            <line x1="30" y1="102.5" x2="185" y2="102.5" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <line x1="30" y1="130" x2="185" y2="130" stroke="#1e293b" stroke-dasharray="3,3" />
-                            <!-- Y-Axis labels -->
-                            <text x="5" y="23" fill="#64748b" font-size="9" font-family="monospace">1.0</text>
-                            <text x="5" y="78" fill="#64748b" font-size="9" font-family="monospace">0.0</text>
-                            <text x="5" y="133" fill="#64748b" font-size="9" font-family="monospace">-1.0</text>
-                            <!-- X-Axis ticks & labels -->
-                            <line x1="30" y1="130" x2="30" y2="134" stroke="#475569" />
-                            <line x1="107.5" y1="130" x2="107.5" y2="134" stroke="#475569" />
-                            <line x1="185" y1="130" x2="185" y2="134" stroke="#475569" />
-                            <text x="21" y="140" fill="#64748b" font-size="8" font-family="monospace">0.00</text>
-                            <text x="98.5" y="140" fill="#64748b" font-size="8" font-family="monospace">0.25</text>
-                            <text x="176" y="140" fill="#64748b" font-size="8" font-family="monospace">0.50</text>
-                            <!-- Shaded Area Range -->
-                            <polygon points="30,75 107.5,75 185,75 185,130 107.5,130 30,130" fill="#14b8a6" fill-opacity="0.15" />
-                            <!-- Curves lines -->
-                            <polyline points="30,75 107.5,75 185,75" fill="none" stroke="#0d9488" stroke-width="2" />
-                            <polyline points="30,130 107.5,130 185,130" fill="none" stroke="#ef4444" stroke-width="2" />
-                            <!-- Markers -->
-                            <circle cx="30" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="107.5" cy="75" r="3" fill="#0f766e" />
-                            <circle cx="185" cy="75" r="3" fill="#0f766e" />
-                            <rect x="27" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="104.5" y="127" width="6" height="6" fill="#b91c1c" />
-                            <rect x="182" y="127" width="6" height="6" fill="#b91c1c" />
-                        </svg>
-                    </div>
-                </div>
+  <!-- ─── Bottom Row: Comparison Charts ─── -->
+  <section class="panel" id="comparison-section">
+    <div class="panel-header" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+      <div>
+        <div class="panel-label">Range Comparison · All Cell Types</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:3px;">Observed min/max bounds at Jitter = 0.00, 0.25, and 0.50</div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-line" style="background:var(--green)"></div>Max bound</div>
+        <div class="legend-item"><div class="legend-line" style="background:var(--rose)"></div>Min bound</div>
+        <div class="legend-item"><div style="width:12px;height:10px;background:var(--indigo-md);border:1px solid rgba(99,102,241,0.4);border-radius:2px"></div>Value range</div>
+      </div>
+    </div>
+    <div style="padding:16px;">
+      <div class="chart-grid" id="chartGrid"></div>
+    </div>
+  </section>
 
-            </div>
-        </section>
-    </main>
+</main>
 
-    <!-- Footer -->
-    <footer class="border-t border-slate-850 bg-slate-950 px-6 py-4 text-center text-xs text-slate-500">
-        <p>Interactive tool illustrating FastNoise Lite cellular generation formulas.</p>
-    </footer>
+<footer>
+  <a href="https://github.com/Auburn/FastNoiseLite" style="color: #22d3ee;" target="_blank">FastNoise Lite</a> Cellular Jitter Analyzer · Euclidean distance function · 3×3 neighborhood search
+</footer>
 
-    <!-- Implementation and Math Processing logic -->
-    <script>
-        const RENDER_DOWNSCALE = 2; // For better performance
-        const canvas = document.getElementById('noiseCanvas');
-        function resizeCanvasToDisplaySize() {
-            // Get the actual width/height the browser is rendering the container
-            const rect = canvas.parentNode.getBoundingClientRect();
-            // canvas.width = rect.width;
-            canvas.width = Math.floor(rect.width / RENDER_DOWNSCALE);
-            // canvas.height = rect.width * 0.65;
-            canvas.height = Math.floor(rect.width * 0.65 / RENDER_DOWNSCALE);
+<script>
+// ─── Data ─────────────────────────────────────────────────────────────────────
+
+const CELL_TYPES = ['CellValue', 'Distance', 'Distance2', 'Distance2Add', 'Distance2Sub'];
+
+const CELL_DATA = {
+  Distance: {
+    label: 'Distance',
+    formulaHTML: '<span class="var-d0">d₀</span> <span class="var-const">− 1.0</span>',
+    explanation: '<strong>d₀</strong> is the distance to the closest seed point. In a unit cell, the corner is the furthest possible position from center: <span class="hl">√(0.5²+0.5²) ≈ 0.707</span>. Subtracting 1.0 gives a maximum of <span class="hlr">−0.293</span> at zero jitter — strictly negative. As jitter grows, seeds push apart until gaps exceed 1.0, allowing <strong>positive values</strong> to appear.',
+    bounds: { min: -1.0, max: 0.2018 },
+    jitterMaxes: [[0.00, -0.2929], [0.25, -0.10], [0.50, 0.2018]],
+    jitterMins:  [[0.00, -1.0],   [0.25, -1.0],  [0.50, -1.0]],
+  },
+  Distance2: {
+    label: 'Distance2',
+    formulaHTML: '<span class="var-d1">d₁</span> <span class="var-const">− 1.0</span>',
+    explanation: '<strong>d₁</strong> is the distance to the <em>second</em>-closest seed point. It always lives in an adjacent cell, so it is naturally larger. At zero jitter d₁ ≥ 1.0, yielding an output ≥ 0. As jitter spreads seeds unevenly, the minimum d₁ decreases — producing <strong>both negative and positive values</strong>.',
+    bounds: { min: -1.0, max: 0.5 },
+    jitterMaxes: [[0.00, 0.0],  [0.25, 0.25], [0.50, 0.5]],
+    jitterMins:  [[0.00, -0.5], [0.25, -0.75],[0.50, -1.0]],
+  },
+  Distance2Add: {
+    label: 'Distance2Add',
+    formulaHTML: '<span class="var-const">0.5 × (</span><span class="var-d0">d₀</span> <span class="var-const">+</span> <span class="var-d1">d₁</span><span class="var-const">) − 1.0</span>',
+    explanation: 'Averages the two nearest distances before subtracting 1.0. Because the small d₀ pulls the mean down, the combined value rarely clears 1.0 — keeping results <strong>predominantly negative</strong>. Only extreme jitter pushes the average above the 1.0 threshold.',
+    bounds: { min: -1.0, max: 0.203 },
+    jitterMaxes: [[0.00, -0.146],[0.25, -0.146],[0.50, 0.203]],
+    jitterMins:  [[0.00, -1.0],  [0.25, -1.0],  [0.50, -1.0]],
+  },
+  Distance2Sub: {
+    label: 'Distance2Sub',
+    formulaHTML: '<span class="var-const">(</span><span class="var-d1">d₁</span> <span class="var-const">−</span> <span class="var-d0">d₀</span><span class="var-const">) − 1.0</span>',
+    explanation: 'Subtracts the closest distance from the second-closest, then offsets by −1.0. On a uniform grid the maximum gap (d₁−d₀) is exactly 1.0, so maximum output = <span class="hl">0.0</span>. At higher jitter, skewed arrangements allow the gap to exceed 1.0, producing <strong>small positive values</strong>. The minimum is always −1.0.',
+    bounds: { min: -1.0, max: 0.2272 },
+    jitterMaxes: [[0.00, 0.0],  [0.25, 0.0872],[0.50, 0.2272]],
+    jitterMins:  [[0.00, -1.0], [0.25, -1.0],  [0.50, -1.0]],
+  },
+  CellValue: {
+    label: 'CellValue',
+    formulaHTML: '<span class="var-const">hash(cell)</span>',
+    explanation: 'Assigns a single pseudo-random scalar in [−1.0, 1.0] to each entire cell. No distance is computed — jitter only changes which seed is closest but never changes the hash. This mode spans the <strong>full symmetric range</strong> regardless of jitter.',
+    bounds: { min: -1.0, max: 1.0 },
+    jitterMaxes: [[0.00, 1.0],[0.25, 1.0],[0.50, 1.0]],
+    jitterMins:  [[0.00, -1.0],[0.25,-1.0],[0.50,-1.0]],
+  },
+};
+
+const PALETTES = {
+  Void: {
+    s0:{r:6,g:4,b:16}, s1:{r:45,g:30,b:90}, s2:{r:168,g:148,b:255},
+    swatch: 'linear-gradient(135deg, #06041080, #2d1e5a, #a894ff)',
+  },
+  Ember: {
+    s0:{r:8,g:3,b:2}, s1:{r:180,g:40,b:12}, s2:{r:255,g:210,b:60},
+    swatch: 'linear-gradient(135deg, #080302, #b4280c, #ffd23c)',
+  },
+  Arctic: {
+    s0:{r:4,g:8,b:20}, s1:{r:22,g:90,b:160}, s2:{r:150,g:230,b:255},
+    swatch: 'linear-gradient(135deg, #040814, #165aa0, #96e6ff)',
+  },
+  Abyssal: {
+    s0:{r:0,g:0,b:0}, s1:{r:50,g:50,b:50}, s2:{r:240,g:240,b:240},
+    swatch: 'linear-gradient(135deg, #000, #323232, #f0f0f0)',
+  },
+  Biolum: {
+    s0:{r:3,g:10,b:12}, s1:{r:6,g:140,b:100}, s2:{r:100,g:255,b:200},
+    swatch: 'linear-gradient(135deg, #030a0c, #068c64, #64ffc8)',
+  },
+  Crimson: {
+    s0:{r:10,g:4,b:12}, s1:{r:160,g:20,b:80}, s2:{r:255,g:160,b:200},
+    swatch: 'linear-gradient(135deg, #0a040c, #a01450, #ffa0c8)',
+  },
+};
+
+// ─── State ─────────────────────────────────────────────────────────────────────
+let currentCellType = 'Distance';
+let currentPalette  = 'Void';
+let mouseX = 0, mouseY = 0, hoverActive = false;
+
+// ─── DOM refs ─────────────────────────────────────────────────────────────────
+const canvas          = document.getElementById('noiseCanvas');
+const ctx             = canvas.getContext('2d');
+const jitterSlider    = document.getElementById('jitterSlider');
+const jitterVal       = document.getElementById('jitterVal');
+const scaleSlider     = document.getElementById('scaleSlider');
+const scaleVal        = document.getElementById('scaleVal');
+const offsetSlider    = document.getElementById('offsetSlider');
+const offsetVal       = document.getElementById('offsetVal');
+const normalizeCheck  = document.getElementById('normalizeCheck');
+const hud             = document.getElementById('hud');
+const hudCoords       = document.getElementById('hudCoords');
+const hudD0           = document.getElementById('hudD0');
+const hudD1           = document.getElementById('hudD1');
+const hudOutput       = document.getElementById('hudOutput');
+const formulaDisplay  = document.getElementById('formulaDisplay');
+const formulaExpl     = document.getElementById('formulaExplanation');
+const rangeBoundsText = document.getElementById('rangeBoundsText');
+const rangeFill       = document.getElementById('rangeFill');
+const rangeCursor     = document.getElementById('rangeCursor');
+const currentVal      = document.getElementById('currentVal');
+const spectrumBadge   = document.getElementById('spectrumBadge');
+
+const RENDER_DOWNSCALE = 2;
+
+// ─── Canvas resize ────────────────────────────────────────────────────────────
+function resizeCanvas() {
+  const parent = canvas.parentNode;
+  if (!parent) return;
+  // 1. Extract the actual layout width and height calculated by CSS
+  const rect = parent.getBoundingClientRect();
+  // 2. Set the internal low-res rendering buffer bounds
+  canvas.width  = Math.floor(rect.width / RENDER_DOWNSCALE);
+  canvas.height = Math.floor(rect.height / RENDER_DOWNSCALE);
+}
+resizeCanvas();
+window.addEventListener('resize', () => { resizeCanvas(); drawNoise(); });
+
+// ─── Palette picker setup ─────────────────────────────────────────────────────
+function setupPalettePicker() {
+  const picker = document.getElementById('palettePicker');
+  Object.entries(PALETTES).forEach(([name, pal]) => {
+    const btn = document.createElement('button');
+    btn.className = 'pal-btn' + (name === currentPalette ? ' active' : '');
+    btn.style.background = pal.swatch;
+    btn.title = name;
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.pal-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentPalette = name;
+      drawNoise();
+    });
+    picker.appendChild(btn);
+  });
+}
+
+// ─── Cell type tabs ──────────────────────────────────────────────────────────
+function setupCellTabs() {
+  document.querySelectorAll('.cell-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.cell-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentCellType = btn.dataset.value;
+      updateRightPanel();
+      drawNoise();
+    });
+  });
+  document.querySelector(`.cell-btn[data-value="Distance"]`).click();
+}
+
+// ─── Hash ─────────────────────────────────────────────────────────────────────
+function hash2D(x, y) {
+  const h1 = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  const h2 = Math.sin(x * 269.5 + y * 183.3) * 43758.5453123;
+  return [h1 - Math.floor(h1) - 0.5, h2 - Math.floor(h2) - 0.5];
+}
+
+// ─── Compute output for a cell type ──────────────────────────────────────────
+function computeOutput(cellType, d0, d1, cellVal) {
+  switch(cellType) {
+    case 'Distance':    return d0 - 1.0;
+    case 'Distance2':   return d1 - 1.0;
+    case 'Distance2Add':return (d0 + d1) * 0.5 - 1.0;
+    case 'Distance2Sub':return (d1 - d0) - 1.0;
+    case 'CellValue':   return cellVal;
+    default:            return 0;
+  }
+}
+
+// ─── Color lerp ──────────────────────────────────────────────────────────────
+function lerpColor(t, s0, s1, s2) {
+  let r, g, b;
+  if (t < 0.5) {
+    const u = t * 2;
+    r = s0.r + (s1.r - s0.r) * u;
+    g = s0.g + (s1.g - s0.g) * u;
+    b = s0.b + (s1.b - s0.b) * u;
+  } else {
+    const u = (t - 0.5) * 2;
+    r = s1.r + (s2.r - s1.r) * u;
+    g = s1.g + (s2.g - s1.g) * u;
+    b = s1.b + (s2.b - s1.b) * u;
+  }
+  return [r|0, g|0, b|0];
+}
+
+// ─── Main noise draw ─────────────────────────────────────────────────────────
+function drawNoise() {
+  const W = canvas.width, H = canvas.height;
+  const imgData = ctx.createImageData(W, H);
+  const raw = imgData.data;
+  const jitter = parseFloat(jitterSlider.value);
+  const scale  = parseFloat(scaleSlider.value);
+  const offset = parseFloat(offsetSlider.value);
+  const normalize = normalizeCheck.checked;
+  const pal = PALETTES[currentPalette];
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const nx = x / scale, ny = y / scale;
+      const ix = Math.floor(nx), iy = Math.floor(ny);
+      let d0 = Infinity, d1 = Infinity, cv = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const cx = ix + dx, cy = iy + dy;
+          const [hx, hy] = hash2D(cx, cy);
+          const fx = cx + 0.5 + hx * jitter;
+          const fy = cy + 0.5 + hy * jitter;
+          // const d = Math.sqrt((nx-fx)**2 + (ny-fy)**2);
+          const d = ((nx - fx) ** 2) + ((ny - fy) ** 2); // Squared Distance (more performant)
+          // if (d < d0) { d1 = d0; d0 = d; cv = hx * 2.0; }
+          // else if (d < d1) d1 = d;
+          if (d < d0) { 
+            d1 = d0; 
+            d0 = d; 
+            cv = hx * 2.0; 
+          } else if (d < d1) {
+            d1 = d;
+          }
         }
-        resizeCanvasToDisplaySize();
-        window.addEventListener('resize', () => {
-            resizeCanvasToDisplaySize();
-            drawNoise(); // Re-render the noise with the new dimensions
-        });
-        const ctx = canvas.getContext('2d');
-        const jitterSlider = document.getElementById('jitterSlider');
-        const jitterVal = document.getElementById('jitterVal');
-        const scaleSlider = document.getElementById('scaleSlider');
-        const scaleVal = document.getElementById('scaleVal');
-        const offsetSlider = document.getElementById('offsetSlider');
-        const offsetVal = document.getElementById('offsetVal');
-        const normalizeCheck = document.getElementById('normalizeCheck');
-        const paletteCyclerBtn = document.getElementById('paletteCyclerBtn');
-        const inspectorHud = document.getElementById('inspectorHud');
-        
-        // HUD labels
-        const hudCoords = document.getElementById('hudCoords');
-        const hudD0 = document.getElementById('hudD0');
-        const hudD1 = document.getElementById('hudD1');
-        const hudFormula = document.getElementById('hudFormula');
-        
-        // Explain Panel targets
-        const mathFormulaText = document.getElementById('mathFormulaText');
-        const mathExplanation = document.getElementById('mathExplanation');
-        const rangeBoundsText = document.getElementById('rangeBoundsText');
-        const rangeFill = document.getElementById('rangeFill');
-        const rangeCurrentCursor = document.getElementById('rangeCurrentCursor');
-        const currentValLabel = document.getElementById('currentValLabel');
-        const rangeContextLabel = document.getElementById('rangeContextLabel');
+      }
 
-        // Circular Preset cycling variables
-        const paletteKeys = ["Monochrome", "Nebula", "Twilight", "Forest", "Magma"];
-        let currentPaletteIndex = 0;
+      // Extract actual Euclidean distance only once per pixel after loops finish
+      d0 = Math.sqrt(d0);
+      d1 = Math.sqrt(d1);
 
-        const palettes = {
-            Monochrome: {
-                s0: {r: 0, g: 0, b: 0},
-                s1: {r: 128, g: 128, b: 128},
-                s2: {r: 255, g: 255, b: 255},
-                conic: "conic-gradient(from 0deg, #000, #808080, #fff)"
-            },
-            Nebula: {
-                s0: {r: 5, g: 10, b: 25},
-                s1: {r: 40, g: 60, b: 160},
-                s2: {r: 150, g: 210, b: 255},
-                conic: "conic-gradient(from 0deg, #050a19, #283ca0, #96d2ff)"
-            },
-            Twilight: {
-                s0: {r: 20, g: 10, b: 40},
-                s1: {r: 180, g: 50, b: 120},
-                s2: {r: 255, g: 180, b: 80},
-                conic: "conic-gradient(from 0deg, #140a28, #b43278, #ffb450)"
-            },
-            Forest: {
-                s0: {r: 5, g: 20, b: 15},
-                s1: {r: 16, g: 120, b: 80},
-                s2: {r: 140, g: 240, b: 180},
-                conic: "conic-gradient(from 0deg, #05140f, #107850, #8cf0b4)"
-            },
-            Magma: {
-                s0: {r: 10, g: 2, b: 2},
-                s1: {r: 180, g: 30, b: 10},
-                s2: {r: 255, g: 220, b: 80},
-                conic: "conic-gradient(from 0deg, #0a0202, #b41e0a, #ffdc50)"
-            }
-        };
+      let out = computeOutput(currentCellType, d0, d1, cv) + offset;
+      let t = normalize ? (out + 1.0) * 0.5 : out;
+      t = Math.max(0, Math.min(1, t));
+      const [r,g,b] = lerpColor(t, pal.s0, pal.s1, pal.s2);
+      const i = (x + y * W) * 4;
+      raw[i] = r; raw[i+1] = g; raw[i+2] = b; raw[i+3] = 255;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  if (hoverActive) drawOverlay();
+}
 
-        // Current active state
-        let currentCellType = "Distance";
+// ─── Inspector overlay ────────────────────────────────────────────────────────
+function drawOverlay() {
+  const jitter = parseFloat(jitterSlider.value);
+  const scale  = parseFloat(scaleSlider.value);
+  const offset = parseFloat(offsetSlider.value);
+  const nx = mouseX / scale, ny = mouseY / scale;
+  const ix = Math.floor(nx), iy = Math.floor(ny);
+  let d0 = Infinity, d1 = Infinity, cv = 0;
+  let p0 = null, p1 = null;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const cx = ix + dx, cy = iy + dy;
+      const [hx, hy] = hash2D(cx, cy);
+      const fx = (cx + 0.5 + hx * jitter) * scale;
+      const fy = (cy + 0.5 + hy * jitter) * scale;
+      const d = Math.sqrt((mouseX-fx)**2 + (mouseY-fy)**2) / scale;
+      if (d < d0) { d1 = d0; p1 = p0; d0 = d; p0 = {x:fx,y:fy}; cv = hx * 2.0; }
+      else if (d < d1) { d1 = d; p1 = {x:fx,y:fy}; }
+    }
+  }
 
-        // Setup the tab interface for cell output types
-        const tabButtons = document.querySelectorAll('.cell-tab-btn');
-        function setupCellTabs() {
-            tabButtons.forEach(btn => {
-                btn.addEventListener('click', () => {
-                    tabButtons.forEach(b => {
-                        b.classList.remove('bg-teal-500/15', 'text-teal-300', 'border-teal-500/50');
-                        b.classList.add('bg-slate-800', 'text-slate-400', 'border-slate-700');
-                    });
-                    btn.classList.add('bg-teal-500/15', 'text-teal-300', 'border-teal-500/50');
-                    btn.classList.remove('bg-slate-800', 'text-slate-400', 'border-slate-700');
-                    currentCellType = btn.getAttribute('data-value');
-                    drawNoise();
-                });
-            });
-            // Click the default first
-            document.querySelector('.cell-tab-btn[data-value="Distance"]').click();
-        }
+  const out = computeOutput(currentCellType, d0, d1, cv) + offset;
 
-        // Palette cycling implementation
-        function setupPaletteCycler() {
-            paletteCyclerBtn.addEventListener('click', () => {
-                currentPaletteIndex = (currentPaletteIndex + 1) % paletteKeys.length;
-                const pKey = paletteKeys[currentPaletteIndex];
-                paletteCyclerBtn.style.background = palettes[pKey].conic;
-                drawNoise();
-            });
-            // Init style
-            paletteCyclerBtn.style.background = palettes[paletteKeys[currentPaletteIndex]].conic;
-        }
+  // Draw d1 line (amber, dashed)
+  if (p1) {
+    ctx.beginPath();
+    ctx.moveTo(mouseX, mouseY);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(245,158,11,0.4)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
 
-        // Linear stop interpolation
-        function interpolate(v, s0, s1, s2) {
-            let r, g, b;
-            if (v < 0.5) {
-                let t = v * 2;
-                r = Math.floor(s0.r + (s1.r - s0.r) * t);
-                g = Math.floor(s0.g + (s1.g - s0.g) * t);
-                b = Math.floor(s0.b + (s1.b - s0.b) * t);
-            } else {
-                let t = (v - 0.5) * 2;
-                r = Math.floor(s1.r + (s2.r - s1.r) * t);
-                g = Math.floor(s1.g + (s2.g - s1.g) * t);
-                b = Math.floor(s1.b + (s2.b - s1.b) * t);
-            }
-            return [r, g, b];
-        }
+  // Draw d0 line (green, solid)
+  if (p0) {
+    ctx.beginPath();
+    ctx.moveTo(mouseX, mouseY);
+    ctx.lineTo(p0.x, p0.y);
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(p0.x, p0.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#34d399';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(p0.x, p0.y, 5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(52,211,153,0.35)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  }
 
-        // Noise points state to inspect accurately on mouse hover
-        let mouseX = 0;
-        let mouseY = 0;
-        let hoverActive = false;
+  // Cursor dot
+  ctx.beginPath();
+  ctx.arc(mouseX, mouseY, 4, 0, Math.PI * 2);
+  ctx.fillStyle = '#22d3ee';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(mouseX, mouseY, 4, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(34,211,238,0.4)';
+  ctx.lineWidth = 5;
+  ctx.stroke();
 
-        // Structured metadata for explaining why ranges behave the way they do
-        const cellTypeData = {
-            Distance: {
-                formula: "f(x) = d_0 - 1.0",
-                explanation: "<strong>$d_0$</strong> represents the distance to the closest cell point. In a standard grid cell of width $1.0$, the closest point is never far. At Jitter = 0, the furthest possible corner distance is $\\approx 0.707$. Since we subtract $1.0$, the calculation produces a maximum of $(0.707 - 1.0) = \\mathbf{-0.293}$, making the range <strong>exclusively negative</strong>. Under higher Jitter, points push away, allowing gaps to exceed $1.0$ unit which pushes values positive.",
-                bounds: { min: -1.0, max: 0.2018 }
-            },
-            Distance2: {
-                formula: "f(x) = d_1 - 1.0",
-                explanation: "<strong>$d_1$</strong> represents the distance to the second-closest point. Because it is the second closest point, the distance is naturally larger. Even at Jitter = 0, this point sits in an adjacent cell, at least $1.0$ unit away. Thus, the minimum value starts at $-0.5$, but easily exceeds $0.0$, resulting in a healthy range of <strong>both negative and positive values</strong>.",
-                bounds: { min: -1.0, max: 0.5 }
-            },
-            Distance2Add: {
-                formula: "f(x) = 0.5 * (d_0 + d_1) - 1.0",
-                explanation: "This formula averages the closest and second-closest point distances before subtracting $1.0$. Because $d_0$ is very small and pulls the average down, the combined value usually struggles to surpass $1.0$, keeping the entire range <strong>predominantly negative</strong> unless extreme jitter shifts points away.",
-                bounds: { min: -1.0, max: 0.203 }
-            },
-            Distance2Sub: {
-                formula: "f(x) = (d_1 - d_0) - 1.0",
-                explanation: "This subtracts the closest distance from the second-closest. On a uniform grid (Jitter = 0), the absolute maximum gap $(d_1 - d_0)$ is exactly $1.0$ (when you are right on top of $d_0$). Subtracting $1.0$ limits the maximum value to <strong>exactly $0.0$</strong>. At higher jitters, points can form skewed arrangements where the distance disparity exceeds $1.0$, creating positive values.",
-                bounds: { min: -1.0, max: 0.2272 }
-            },
-            CellValue: {
-                formula: "f(x) = \\text{CellValue}",
-                explanation: "This does not calculate distance offsets. Instead, it assigns a single pseudo-random scalar between $-1.0$ and $1.0$ to the entire cell. Since no distance logic is used, it covers the <strong>entire range from negative to positive equally</strong>, regardless of the jitter setting.",
-                bounds: { min: -1.0, max: 1.0 }
-            }
-        };
+  // HUD
+  hudCoords.textContent = `${nx.toFixed(2)}, ${ny.toFixed(2)}`;
+  hudD0.textContent = d0.toFixed(4);
+  hudD1.textContent = d1.toFixed(4);
+  hudOutput.textContent = out.toFixed(4);
 
-        // Pseudo-random hash function for deterministic cellular coordinates
-        function hash2D(x, y) {
-            let h1 = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
-            let h2 = Math.sin(x * 269.5 + y * 183.3) * 43758.5453123;
-            return [h1 - Math.floor(h1) - 0.5, h2 - Math.floor(h2) - 0.5];
-        }
+  // Range cursor
+  const pct = ((out + 1.0) / 2.0) * 100;
+  rangeCursor.style.left = `${Math.max(0, Math.min(100, pct))}%`;
+  currentVal.textContent = out.toFixed(3);
+}
 
-        // Draw the noise field onto the Canvas
-        function drawNoise() {
-            const width = canvas.width;
-            const height = canvas.height;
-            const imgData = ctx.createImageData(width, height);
-            const rawData = imgData.data;
+// ─── Right panel update ──────────────────────────────────────────────────────
+function updateRightPanel() {
+  const data = CELL_DATA[currentCellType];
+  const jitter = parseFloat(jitterSlider.value);
 
-            const jitter = parseFloat(jitterSlider.value);
-            const scale = parseFloat(scaleSlider.value);
-            const offset = parseFloat(offsetSlider.value);
-            const shouldNormalize = normalizeCheck.checked;
-            const paletteKey = paletteKeys[currentPaletteIndex];
+  // Formula
+  formulaDisplay.innerHTML = data.formulaHTML;
+  formulaExpl.innerHTML = data.explanation;
 
-            // Update explanation UI
-            updateExplanationCard(currentCellType, jitter);
+  // Compute live bounds based on jitter
+  let maxVal = data.bounds.max;
+  let minVal = data.bounds.min;
+  if (currentCellType === 'Distance') {
+    maxVal = Math.abs(jitter) < 0.1 ? -0.2929 : Math.abs(jitter) <= 0.3 ? -0.10 : 0.2018;
+  } else if (currentCellType === 'Distance2') {
+    minVal = Math.abs(jitter) < 0.1 ? -0.5 : Math.abs(jitter) <= 0.25 ? -0.75 : -1.0;
+  } else if (currentCellType === 'Distance2Sub') {
+    maxVal = Math.abs(jitter) < 0.1 ? 0.0 : Math.abs(jitter) <= 0.25 ? 0.0872 : 0.2272;
+  }
 
-            const activePalette = palettes[paletteKey] || palettes.Monochrome;
+  rangeBoundsText.textContent = `[${minVal.toFixed(3)}, ${maxVal.toFixed(3)}]`;
 
-            // Generate noise loop
-            for (let y = 0; y < height; y++) {
-                for (let x = 0; x < width; x++) {
-                    const nx = x / scale;
-                    const ny = y / scale;
+  const leftPct  = ((minVal + 1) / 2) * 100;
+  const rightPct = 100 - ((maxVal + 1) / 2) * 100;
+  rangeFill.style.left  = `${leftPct}%`;
+  rangeFill.style.right = `${rightPct}%`;
 
-                    const ix = Math.floor(nx);
-                    const iy = Math.floor(ny);
+  // Spectrum badge
+  if (maxVal <= 0) {
+    spectrumBadge.textContent = '⬤ Strictly Negative';
+    spectrumBadge.style.cssText = 'color:#f43f5e;background:rgba(244,63,94,0.1);border:1px solid rgba(244,63,94,0.25);border-radius:100px;padding:3px 9px;font-size:10px;font-weight:600;';
+  } else if (minVal >= 0) {
+    spectrumBadge.textContent = '⬤ Strictly Positive';
+    spectrumBadge.style.cssText = 'color:#34d399;background:rgba(52,211,153,0.1);border:1px solid rgba(52,211,153,0.25);border-radius:100px;padding:3px 9px;font-size:10px;font-weight:600;';
+  } else {
+    spectrumBadge.textContent = '⬤ Mixed Range';
+    spectrumBadge.style.cssText = 'color:#22d3ee;background:rgba(34,211,238,0.1);border:1px solid rgba(34,211,238,0.25);border-radius:100px;padding:3px 9px;font-size:10px;font-weight:600;';
+  }
+}
 
-                    let minD0 = Infinity;
-                    let minD1 = Infinity;
-                    let cellVal0 = 0;
+// ─── Comparison charts ────────────────────────────────────────────────────────
+function buildComparisonCharts() {
+  const grid = document.getElementById('chartGrid');
+  CELL_TYPES.forEach(ct => {
+    const data = CELL_DATA[ct];
 
-                    // Evaluate 3x3 neighborhood limits
-                    for (let dy = -1; dy <= 1; dy++) {
-                        for (let dx = -1; dx <= 1; dx++) {
-                            const cx = ix + dx;
-                            const cy = iy + dy;
+    const card = document.createElement('div');
+    card.className = 'chart-card';
 
-                            const offsetHash = hash2D(cx, cy);
-                            const fx = cx + 0.5 + offsetHash[0] * jitter;
-                            const fy = cy + 0.5 + offsetHash[1] * jitter;
+    const title = document.createElement('div');
+    title.className = 'chart-card-title';
+    title.textContent = ct;
+    card.appendChild(title);
 
-                            const dist = Math.sqrt((nx - fx)**2 + (ny - fy)**2);
+    const wrap = document.createElement('div');
+    wrap.className = 'chart-canvas-wrap';
+    const c = document.createElement('canvas');
+    wrap.appendChild(c);
+    card.appendChild(wrap);
 
-                            if (dist < minD0) {
-                                minD1 = minD0;
-                                minD0 = dist;
-                                cellVal0 = offsetHash[0] * 2.0; 
-                            } else if (dist < minD1) {
-                                minD1 = dist;
-                            }
-                        }
-                    }
+    const badge = document.createElement('div');
+    badge.className = 'chart-range-badge';
+    badge.innerHTML = `<span class="max">max ${data.jitterMaxes[2][1] >= 0 ? '+' : ''}${data.jitterMaxes[2][1].toFixed(3)}</span><span class="min">min ${data.jitterMins[2][1].toFixed(3)}</span>`;
+    card.appendChild(badge);
 
-                    // Compute output matching chosen cellular logic
-                    let output = 0;
-                    if (currentCellType === 'Distance') {
-                        output = minD0 - 1.0;
-                    } else if (currentCellType === 'Distance2') {
-                        output = minD1 - 1.0;
-                    } else if (currentCellType === 'CellValue') {
-                        output = cellVal0;
-                    } else if (currentCellType === 'Distance2Add') {
-                        output = (minD0 + minD1) * 0.5 - 1.0;
-                    } else if (currentCellType === 'Distance2Sub') {
-                        output = (minD1 - minD0) - 1.0;
-                    }
+    grid.appendChild(card);
+    drawComparisonChart(c, data);
+  });
+}
 
-                    // Apply the manual additive offset
-                    output += offset;
+function drawComparisonChart(c, data) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = c.parentNode.offsetWidth || 160;
+  const H = Math.round(W * 0.8);
+  c.width  = W * dpr;
+  c.height = H * dpr;
+  c.style.width  = W + 'px';
+  c.style.height = H + 'px';
+  const cx = c.getContext('2d');
+  cx.scale(dpr, dpr);
 
-                    let valNormalized = 0.0;
-                    if (shouldNormalize) {
-                        // Normalize standard $[-1.0, 1.0]$ range bounds to $[0.0, 1.0]$ color stops
-                        valNormalized = (output + 1.0) * 0.5;
-                    } else {
-                        // Raw Mapping: values below 0.0 render at 0.0 (black stop), values above 1.0 clamp to 1.0
-                        valNormalized = output;
-                    }
-                    valNormalized = Math.max(0.0, Math.min(1.0, valNormalized));
+  const PAD = { top: 12, right: 12, bottom: 24, left: 28 };
+  const PW = W - PAD.left - PAD.right;
+  const PH = H - PAD.top  - PAD.bottom;
 
-                    const [r, g, b] = interpolate(valNormalized, activePalette.s0, activePalette.s1, activePalette.s2);
+  // Helpers
+  const xPos = (jitter) => PAD.left + (jitter / 0.5) * PW;
+  const yPos = (v) => PAD.top + ((1.0 - v) / 2.0) * PH;
 
-                    const idx = (x + y * width) * 4;
-                    rawData[idx] = r;       // Red
-                    rawData[idx + 1] = g;   // Green
-                    rawData[idx + 2] = b;   // Blue
-                    rawData[idx + 3] = 255; // Alpha
-                }
-            }
+  // BG
+  cx.clearRect(0, 0, W, H);
 
-            ctx.putImageData(imgData, 0, 0);
+  // Grid lines
+  const gridVals = [-1.0, -0.5, 0.0, 0.5, 1.0];
+  gridVals.forEach(v => {
+    const y = yPos(v);
+    cx.beginPath();
+    cx.moveTo(PAD.left, y); cx.lineTo(PAD.left + PW, y);
+    cx.strokeStyle = v === 0 ? '#253047' : '#1a2336';
+    cx.lineWidth = v === 0 ? 1.5 : 0.75;
+    cx.setLineDash(v === 0 ? [] : [3, 3]);
+    cx.stroke();
+    cx.setLineDash([]);
+    // Y label
+    cx.fillStyle = '#3a4a6b';
+    cx.font = `8px "JetBrains Mono", monospace`;
+    cx.textAlign = 'right';
+    cx.fillText(v.toFixed(1), PAD.left - 3, y + 3);
+  });
 
-            // Re-draw overlay elements (hover inspect details) if cursor is active
-            if (hoverActive) {
-                renderInspectorOverlay();
-            }
-        }
+  // X axis labels
+  [0.00, 0.25, 0.50].forEach(j => {
+    const x = xPos(j);
+    cx.fillStyle = '#3a4a6b';
+    cx.font = `8px "JetBrains Mono", monospace`;
+    cx.textAlign = 'center';
+    cx.fillText(j.toFixed(2), x, H - PAD.bottom + 12);
+    cx.beginPath();
+    cx.moveTo(x, PAD.top + PH); cx.lineTo(x, PAD.top + PH + 3);
+    cx.strokeStyle = '#253047'; cx.lineWidth = 1;
+    cx.stroke();
+  });
 
-        // Updates explanations of the ranges
-        function updateExplanationCard(cellType, jitter) {
-            const data = cellTypeData[cellType];
-            mathFormulaText.innerHTML = `$$${data.formula}$$`;
-            mathExplanation.innerHTML = data.explanation;
+  // Shaded range area
+  const maxPts = data.jitterMaxes;
+  const minPts = data.jitterMins;
+  cx.beginPath();
+  maxPts.forEach(([j, v], i) => {
+    const x = xPos(j), y = yPos(v);
+    i === 0 ? cx.moveTo(x, y) : cx.lineTo(x, y);
+  });
+  [...minPts].reverse().forEach(([j, v]) => {
+    cx.lineTo(xPos(j), yPos(v));
+  });
+  cx.closePath();
+  cx.fillStyle = 'rgba(99,102,241,0.12)';
+  cx.fill();
 
-            // Trigger MathJax typeset on formulas update
-            if (window.MathJax && window.MathJax.typesetPromise) {
-                window.MathJax.typesetPromise([mathFormulaText, mathExplanation]);
-            }
+  // Max line (green)
+  cx.beginPath();
+  maxPts.forEach(([j, v], i) => {
+    const x = xPos(j), y = yPos(v);
+    i === 0 ? cx.moveTo(x, y) : cx.lineTo(x, y);
+  });
+  cx.strokeStyle = '#34d399';
+  cx.lineWidth = 1.75;
+  cx.stroke();
 
-            // Set visual bounds markers
-            let minVal = data.bounds.min;
-            let maxVal = data.bounds.max;
+  // Min line (rose)
+  cx.beginPath();
+  minPts.forEach(([j, v], i) => {
+    const x = xPos(j), y = yPos(v);
+    i === 0 ? cx.moveTo(x, y) : cx.lineTo(x, y);
+  });
+  cx.strokeStyle = '#f43f5e';
+  cx.lineWidth = 1.75;
+  cx.stroke();
 
-            // Handle range modifications dynamically depending on the Jitter state
-            if (cellType === 'Distance') {
-                if (Math.abs(jitter) < 0.1) maxVal = -0.2929;
-                else if (Math.abs(jitter) <= 0.3) maxVal = -0.10;
-                else maxVal = 0.2018;
-            } else if (cellType === 'Distance2') {
-                if (Math.abs(jitter) < 0.1) minVal = -0.5;
-                else if (Math.abs(jitter) <= 0.25) minVal = -0.75;
-                else minVal = -1.0;
-            } else if (cellType === 'Distance2Sub') {
-                if (Math.abs(jitter) < 0.1) maxVal = 0.0;
-                else if (Math.abs(jitter) <= 0.25) maxVal = 0.0872;
-                else maxVal = 0.2272;
-            }
+  // Markers
+  maxPts.forEach(([j, v]) => {
+    cx.beginPath();
+    cx.arc(xPos(j), yPos(v), 3.5, 0, Math.PI * 2);
+    cx.fillStyle = '#34d399';
+    cx.fill();
+  });
+  minPts.forEach(([j, v]) => {
+    const x = xPos(j) - 3, y = yPos(v) - 3;
+    cx.fillStyle = '#f43f5e';
+    cx.fillRect(x, y, 6, 6);
+  });
+}
 
-            rangeBoundsText.innerText = `[${minVal.toFixed(3)}, ${maxVal.toFixed(3)}]`;
+// ─── Mouse listeners ──────────────────────────────────────────────────────────
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+  mouseY = (e.clientY - rect.top)  * (canvas.height / rect.height);
+  hoverActive = true;
+  hud.classList.add('visible');
+  drawNoise();
+});
 
-            // Convert boundaries to UI percentages (-1.0 to 1.0 range maps to 0% to 100%)
-            const leftPercent = ((minVal + 1.0) / 2.0) * 100;
-            const rightPercent = 100 - (((maxVal + 1.0) / 2.0) * 100);
+canvas.addEventListener('mouseleave', () => {
+  hoverActive = false;
+  hud.classList.remove('visible');
+  drawNoise();
+});
 
-            rangeFill.style.left = `${leftPercent}%`;
-            rangeFill.style.right = `${rightPercent}%`;
+// ─── Slider listeners ─────────────────────────────────────────────────────────
+jitterSlider.addEventListener('input', () => {
+  const v = parseFloat(jitterSlider.value);
+  jitterVal.textContent = v.toFixed(2);
+  // Update gradient track
+  const pct = ((v - (-2)) / 4) * 100;
+  jitterSlider.style.setProperty('--pct', pct + '%');
+  updateRightPanel();
+  drawNoise();
+});
 
-            // Evaluate spectrum properties text
-            if (maxVal <= 0.0) {
-                rangeContextLabel.innerText = "Strictly Negative Spectrum";
-                rangeContextLabel.className = "text-red-400 font-semibold";
-            } else if (minVal >= 0.0) {
-                rangeContextLabel.innerText = "Strictly Positive Spectrum";
-                rangeContextLabel.className = "text-green-400 font-semibold";
-            } else {
-                rangeContextLabel.innerText = "Mixed Range (Neg to Pos)";
-                rangeContextLabel.className = "text-teal-400 font-semibold";
-            }
-        }
+scaleSlider.addEventListener('input', () => {
+  scaleVal.textContent = scaleSlider.value;
+  drawNoise();
+});
 
-        // Compute distances at dynamic cursor location and render inspection vector lines
-        function processCoordinatesAndInspect(mx, my) {
-            const scale = parseFloat(scaleSlider.value);
-            const jitter = parseFloat(jitterSlider.value);
-            const offset = parseFloat(offsetSlider.value);
+offsetSlider.addEventListener('input', () => {
+  const v = parseFloat(offsetSlider.value);
+  offsetVal.textContent = (v >= 0 ? '+' : '') + v.toFixed(2);
+  drawNoise();
+});
 
-            const nx = mx / scale;
-            const ny = my / scale;
+normalizeCheck.addEventListener('change', drawNoise);
 
-            const ix = Math.floor(nx);
-            const iy = Math.floor(ny);
-
-            let minD0 = Infinity;
-            let minD1 = Infinity;
-            let targetP0 = null;
-            let targetP1 = null;
-            let cellVal0 = 0;
-
-            // Search neighborhood
-            for (let dy = -1; dy <= 1; dy++) {
-                for (let dx = -1; dx <= 1; dx++) {
-                    const cx = ix + dx;
-                    const cy = iy + dy;
-
-                    const offsetHash = hash2D(cx, cy);
-                    const fx = cx + 0.5 + offsetHash[0] * jitter;
-                    const fy = cy + 0.5 + offsetHash[1] * jitter;
-
-                    const dist = Math.sqrt((nx - fx)**2 + (ny - fy)**2);
-
-                    if (dist < minD0) {
-                        minD1 = minD0;
-                        targetP1 = targetP0;
-                        
-                        minD0 = dist;
-                        targetP0 = {x: fx * scale, y: fy * scale};
-                        cellVal0 = offsetHash[0] * 2.0;
-                    } else if (dist < minD1) {
-                        minD1 = dist;
-                        targetP1 = {x: fx * scale, y: fy * scale};
-                    }
-                }
-            }
-
-            // Math execution
-            let output = 0;
-            if (currentCellType === 'Distance') {
-                output = minD0 - 1.0;
-            } else if (currentCellType === 'Distance2') {
-                output = minD1 - 1.0;
-            } else if (currentCellType === 'CellValue') {
-                output = cellVal0;
-            } else if (currentCellType === 'Distance2Add') {
-                output = (minD0 + minD1) * 0.5 - 1.0;
-            } else if (currentCellType === 'Distance2Sub') {
-                output = (minD1 - minD0) - 1.0;
-            }
-
-            // Add visual offset to cursor HUD calculations
-            output += offset;
-
-            // Map output to current visual cursor line
-            const displayPercent = ((output + 1.0) / 2.0) * 100;
-            rangeCurrentCursor.style.left = `${Math.max(0, Math.min(100, displayPercent))}%`;
-            currentValLabel.innerText = output.toFixed(3);
-
-            // Update Inspector HUD
-            hudCoords.innerText = `X: ${nx.toFixed(2)}, Y: ${ny.toFixed(2)}`;
-            hudD0.innerText = minD0.toFixed(3);
-            hudD1.innerText = minD1.toFixed(3);
-            hudFormula.innerText = output.toFixed(3);
-
-            return { targetP0, targetP1 };
-        }
-
-        function renderInspectorOverlay() {
-            const { targetP0, targetP1 } = processCoordinatesAndInspect(mouseX, mouseY);
-
-            // Draw line to closest point (d0)
-            if (targetP0) {
-                ctx.beginPath();
-                ctx.moveTo(mouseX, mouseY);
-                ctx.lineTo(targetP0.x, targetP0.y);
-                ctx.strokeStyle = '#10b981'; // Emerald
-                ctx.lineWidth = 1.5;
-                ctx.stroke();
-
-                ctx.beginPath();
-                ctx.arc(targetP0.x, targetP0.y, 4, 0, 2 * Math.PI);
-                ctx.fillStyle = '#10b981';
-                ctx.fill();
-            }
-
-            // Draw line to second closest point (d1)
-            if (targetP1) {
-                ctx.beginPath();
-                ctx.moveTo(mouseX, mouseY);
-                ctx.lineTo(targetP1.x, targetP1.y);
-                ctx.strokeStyle = '#f59e0b'; // Amber
-                ctx.lineWidth = 1.0;
-                ctx.setLineDash([3, 3]);
-                ctx.stroke();
-                ctx.setLineDash([]); // Reset dash
-
-                ctx.beginPath();
-                ctx.arc(targetP1.x, targetP1.y, 4, 0, 2 * Math.PI);
-                ctx.fillStyle = '#f59e0b';
-                ctx.fill();
-            }
-
-            // Draw mouse origin crosshair
-            ctx.beginPath();
-            ctx.arc(mouseX, mouseY, 3, 0, 2 * Math.PI);
-            ctx.fillStyle = '#facc15'; // Yellow cursor dot
-            ctx.fill();
-        }
-
-        // Mouse listeners
-        canvas.addEventListener('mousemove', (e) => {
-            const rect = canvas.getBoundingClientRect();
-            // Translate client mouse location to canvas scale
-            mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
-            mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
-            hoverActive = true;
-            inspectorHud.classList.remove('opacity-0');
-            
-            // Re-render
-            drawNoise();
-        });
-
-        canvas.addEventListener('mouseleave', () => {
-            hoverActive = false;
-            inspectorHud.classList.add('opacity-0');
-            drawNoise();
-        });
-
-        // Sliders and Select Listeners
-        jitterSlider.addEventListener('input', () => {
-            jitterVal.innerText = parseFloat(jitterSlider.value).toFixed(2);
-            drawNoise();
-        });
-
-        scaleSlider.addEventListener('input', () => {
-            scaleVal.innerText = scaleSlider.value;
-            drawNoise();
-        });
-
-        offsetSlider.addEventListener('input', () => {
-            const val = parseFloat(offsetSlider.value);
-            offsetVal.innerText = (val >= 0 ? '+' : '') + val.toFixed(2);
-            drawNoise();
-        });
-
-        normalizeCheck.addEventListener('change', drawNoise);
-
-        // Run Initial Setup
-        setupCellTabs();
-        setupPaletteCycler();
-        drawNoise();
-    </script>
+// ─── Init ─────────────────────────────────────────────────────────────────────
+setupPalettePicker();
+setupCellTabs();
+buildComparisonCharts();
+// initial right panel triggered by setupCellTabs → click → updateRightPanel
+</script>
 </body>
 </html>
