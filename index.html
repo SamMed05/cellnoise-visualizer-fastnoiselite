@@ -946,15 +946,19 @@
         <div class="panel-dot"></div>
         <div class="panel-label">Live Preview</div>
         <div style="margin-left: auto; display: flex; align-items: center; gap: 12px;">
-            <label style="display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); cursor: pointer; user-select: none;">
-            <input type="checkbox" id="downscaleToggle" checked style="accent-color: var(--indigo); cursor: pointer;">
-            Downscale (2x)
-            </label>
-            <button id="paletteCycleBtn" class="mono" style="background: var(--surface); border: 1px solid var(--border2); color: var(--text); font-size: 10px; padding: 4px 8px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 500; transition: all 0.15s;">
-            <span id="palettePreviewPip" style="width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--indigo);"></span>
-            Theme: <span id="paletteNameLabel" style="color: var(--cyan);">Void</span>
-            </button>
-            <span style="font-size:10px;color:var(--muted);">Hover to inspect</span>
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); cursor: pointer; user-select: none;">
+          <input type="checkbox" id="downscaleToggle" checked style="accent-color: var(--indigo); cursor: pointer;">
+          Downscale (2x)
+          </label>
+          <!-- <button id="paletteCycleBtn" class="mono" style="background: var(--surface); border: 1px solid var(--border2); color: var(--text); font-size: 10px; padding: 4px 8px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-weight: 500; transition: all 0.15s;">
+          <span id="palettePreviewPip" style="width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--indigo);"></span>
+          Theme: <span id="paletteNameLabel" style="color: var(--cyan);">Void</span>
+          </button> -->
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <!-- <span style="font-size: 10px; text-transform: uppercase; font-weight: 700; tracking-wider: 0.05em; color: var(--muted);">Theme</span> -->
+            <button id="paletteCyclerBtn" style="width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--border2); transition: all 0.15s ease; cursor: pointer; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3); outline: none; background: conic-gradient(#000, #808080, #fff);" onmouseenter="this.style.transform='scale(1.1)'; this.style.borderColor='var(--cyan)';" onmouseleave="this.style.transform='scale(1)'; this.style.borderColor='var(--border2)';"></button>
+          </div>
+          <span style="font-size:10px;color:var(--muted);">Hover to inspect</span>
         </div>
       </div>
       <div class="canvas-wrap">
@@ -1140,32 +1144,39 @@ const PALETTES = {
   Void: {
     s0:{r:2,g:1,b:8}, s1:{r:55,g:20,b:140}, s2:{r:190,g:170,b:255},
     swatch: 'linear-gradient(135deg, #020108, #37148c, #beaaff)',
+    conic: 'conic-gradient(#020108, #37148c, #beaaff, #020108)',
   },
   Ember: {
     s0:{r:3,g:0,b:0}, s1:{r:215,g:30,b:0}, s2:{r:255,g:235,b:90},
     swatch: 'linear-gradient(135deg, #030000, #d71e00, #ffeb5a)',
+    conic: 'conic-gradient(#030000, #d71e00, #ffeb5a, #030000)',
   },
   Arctic: {
     s0:{r:1,g:3,b:12},s1:{r:10,g:105,b:210}, s2:{r:140,g:245,b:255},
     swatch: 'linear-gradient(135deg, #01030c, #0a69d2, #8cf5ff)',
+    conic: 'conic-gradient(#01030c, #0a69d2, #8cf5ff, #01030c)',
   },
   Abyssal: {
     s0:{r:0,g:0,b:0}, s1:{r:35,g:35,b:35}, s2:{r:255,g:255,b:255},
     swatch: 'linear-gradient(135deg, #000000, #232323, #ffffff)',
+    conic: 'conic-gradient(#000000, #232323, #ffffff, #000000)',
   },
   Biolum: {
     s0:{r:0,g:4,b:5}, s1:{r:0,g:170,b:110}, s2:{r:115,g:255,b:230},
     swatch: 'linear-gradient(135deg, #000405, #00aa6e, #73ffe6)',
+    conic: 'conic-gradient(#000405, #00aa6e, #73ffe6, #000405)',
   },
   Crimson: {
     s0:{r:4,g:0,b:4}, s1:{r:195,g:10,b:75}, s2:{r:255,g:155,b:220},
     swatch: 'linear-gradient(135deg, #040004, #c30a4b, #ff9bdc)',
+    conic: 'conic-gradient(#040004, #c30a4b, #ff9bdc, #040004)',
   },
 };
 
 // ─── State ─────────────────────────────────────────────────────────────────────
 let currentCellType = 'CellValue';
-let currentPalette  = 'Void';
+// let currentPalette  = 'Void';
+let currentPalette  = 'Abyssal';
 let mouseX = 0, mouseY = 0, hoverActive = false;
 
 // ─── DOM refs ─────────────────────────────────────────────────────────────────
@@ -1217,59 +1228,39 @@ resizeCanvas();
 window.addEventListener('resize', () => { resizeCanvas(); drawNoise(); });
 
 // ─── Palette picker setup ─────────────────────────────────────────────────────
-function setupPalettePicker() {
-  const picker = document.getElementById('palettePicker');
-  Object.entries(PALETTES).forEach(([name, pal]) => {
-    const btn = document.createElement('button');
-    btn.className = 'pal-btn' + (name === currentPalette ? ' active' : '');
-    btn.style.background = pal.swatch;
-    btn.title = name;
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.pal-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentPalette = name;
-      drawNoise();
-    });
-    picker.appendChild(btn);
-  });
-}
 // ─── Palette Engine Initialization ───────────────────────────────────────────
 function setupPalettePicker() {
   const paletteKeys = Object.keys(PALETTES);
   let currentPaletteIndex = paletteKeys.indexOf(currentPalette);
   if (currentPaletteIndex === -1) currentPaletteIndex = 0;
 
-  const cycleBtn = document.getElementById('paletteCycleBtn');
-  const pip = document.getElementById('palettePreviewPip');
-  const nameLabel = document.getElementById('paletteNameLabel');
+  const cyclerBtn = document.getElementById('paletteCyclerBtn');
 
-  // Shared function to keep UI tags and pixel ranges synchronized
   function updatePaletteUI(paletteKey) {
     const currentPal = PALETTES[paletteKey];
     
-    if (nameLabel) nameLabel.textContent = paletteKey;
-    
-    if (pip) {
-      pip.style.background = `linear-gradient(135deg, 
-        rgb(${currentPal.s0.r}, ${currentPal.s0.g}, ${currentPal.s0.b}) 0%, 
-        rgb(${currentPal.s2.r}, ${currentPal.s2.g}, ${currentPal.s2.b}) 100%)`;
+    // Apply the conic background from data definition to the circular UI element
+    if (cyclerBtn && currentPal.conic) {
+      cyclerBtn.style.background = currentPal.conic;
+      cyclerBtn.title = `Current Theme: ${paletteKey}`;
     }
     
+    // Refresh canvas output data
     if (typeof drawNoise === 'function') {
       drawNoise(); 
     }
   }
 
-  // Bind the UI cycling loop directly to the header button
-  if (cycleBtn) {
-    cycleBtn.addEventListener('click', () => {
+  // Bind the circular clicking transition sequence loop
+  if (cyclerBtn) {
+    cyclerBtn.addEventListener('click', () => {
       currentPaletteIndex = (currentPaletteIndex + 1) % paletteKeys.length;
       currentPalette = paletteKeys[currentPaletteIndex]; 
       updatePaletteUI(currentPalette);
     });
   }
 
-  // Run the baseline initial configuration pass
+  // Run initial state assignments on engine boots
   updatePaletteUI(paletteKeys[currentPaletteIndex]);
 }
 
