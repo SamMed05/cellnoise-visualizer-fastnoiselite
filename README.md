@@ -1,10 +1,8 @@
 # Cellular Jitter & Range Analyzer (FastNoise Lite implementation)
 
-A single-file, client-side interactive visualizer designed to inspect and analyze the mathematical behavior, boundary constraints, and output value ranges of the cellular (Voronoi/Worley) noise implementation in [FastNoise Lite](https://github.com/Auburn/FastNoiseLite) (euclidean distance), showing how jitter modifications affect the actual output value range.
+A single-file, client-side interactive educational visualizer designed to inspect and analyze the mathematical behavior, boundary constraints, and output value ranges of the cellular (Voronoi/Worley) noise implementation in [FastNoise Lite](https://github.com/Auburn/FastNoiseLite) (euclidean distance), showing how jitter modifications affect the actual output value range and how the different noise output types look/are calculated.
 
-## Overview
-
-In the FastNoise Lite implementation, a constant subtraction of `-1.0` is applied to multiple distance metrics (e.g., $d_0 - 1.0$), shifting standard Euclidean outputs into predominantly negative or mixed spectrums. Furthermore, the maximum possible distance dynamically alters based on the **Jitter Amplitude**. This tool evaluates these mathematical boundaries in real time through an interactive canvas.
+![screenshot](screenshot.png)
 
 ## Features
 
