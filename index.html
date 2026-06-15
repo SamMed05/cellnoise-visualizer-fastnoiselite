@@ -1668,7 +1668,14 @@ canvas.addEventListener('mouseleave', () => {
 jitterSlider.addEventListener('input', () => {
   const v = parseFloat(jitterSlider.value);
   jitterVal.textContent = v.toFixed(2);
-  // Update gradient track
+  
+  // Dynamic color adjustment: turns red if value is greater than 0.5
+  if (v > 0.5) {
+    jitterVal.style.color = '#f43f5e'; // A clean modern red
+  } else {
+    jitterVal.style.color = '';        // Restores your original color theme
+  }
+
   const pct = ((v - (-2)) / 4) * 100;
   jitterSlider.style.setProperty('--pct', pct + '%');
   updateRightPanel();
