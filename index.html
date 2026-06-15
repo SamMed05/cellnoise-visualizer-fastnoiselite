@@ -331,6 +331,7 @@
 
   input[type="range"] {
     -webkit-appearance: none;
+    appearance: none;
     width: 100%;
     height: 4px;
     border-radius: 2px;
@@ -346,6 +347,7 @@
 
   input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none;
+    appearance: none;
     width: 14px; height: 14px;
     border-radius: 50%;
     background: white;
@@ -825,6 +827,11 @@
       </div>
       <div class="panel-body">
         <div class="cell-type-grid" id="cellTypeSelectorGroup">
+          <button class="cell-btn" data-value="CellValue">
+            <span class="cell-btn-dot"></span>
+            CellValue
+            <span class="cell-btn-formula">hash</span>
+          </button>
           <button class="cell-btn" data-value="Distance">
             <span class="cell-btn-dot"></span>
             Distance
@@ -845,10 +852,15 @@
             Distance2Sub
             <span class="cell-btn-formula">Δd−1</span>
           </button>
-          <button class="cell-btn" data-value="CellValue">
+          <button class="cell-btn" data-value="Distance2Mul">
             <span class="cell-btn-dot"></span>
-            CellValue
-            <span class="cell-btn-formula">hash</span>
+            Distance2Mul
+            <span class="cell-btn-formula">d₀×d₁−1</span>
+          </button>
+          <button class="cell-btn" data-value="Distance2Div">
+            <span class="cell-btn-dot"></span>
+            Distance2Div
+            <span class="cell-btn-formula">d₀/d₁−1</span>
           </button>
         </div>
       </div>
@@ -876,7 +888,7 @@
         </div>
         <div class="sep"></div>
         <div class="insight-body" style="font-size:11px">
-          Controls how far each cell's seed point is displaced from its grid center. Artifacts start from <span style="color:var(--cyan);font-family:monospace">0.5</span> upwards, so avoid those values.
+          Controls how far each cell's seed point is displaced from its grid center.<br>Remain below <span style="color:var(--cyan);font-family:monospace">0.5</span> to avoid artifacts.
         </div>
       </div>
     </div>
@@ -1053,9 +1065,17 @@
 <script>
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
-const CELL_TYPES = ['CellValue', 'Distance', 'Distance2', 'Distance2Add', 'Distance2Sub'];
+const CELL_TYPES = ['CellValue', 'Distance', 'Distance2', 'Distance2Add', 'Distance2Sub', 'Distance2Mul', 'Distance2Div'];
 
 const CELL_DATA = {
+  CellValue: {
+    label: 'CellValue',
+    formulaHTML: '<span class="var-const">hash(cell)</span>',
+    explanation: 'Assigns a single pseudo-random scalar in [−1.0, 1.0] to each entire cell. No distance is computed — jitter only changes which seed is closest but never changes the hash. This mode spans the <strong>full symmetric range</strong> regardless of jitter.',
+    bounds: { min: -1.0, max: 1.0 },
+    jitterMaxes: [[0.00, 1.0],[0.25, 1.0],[0.50, 1.0]],
+    jitterMins:  [[0.00, -1.0],[0.25,-1.0],[0.50,-1.0]],
+  },
   Distance: {
     label: 'Distance',
     formulaHTML: '<span class="var-d0">d₀</span> <span class="var-const">− 1.0</span>',
@@ -1088,13 +1108,21 @@ const CELL_DATA = {
     jitterMaxes: [[0.00, 0.0],  [0.25, 0.0872],[0.50, 0.2272]],
     jitterMins:  [[0.00, -1.0], [0.25, -1.0],  [0.50, -1.0]],
   },
-  CellValue: {
-    label: 'CellValue',
-    formulaHTML: '<span class="var-const">hash(cell)</span>',
-    explanation: 'Assigns a single pseudo-random scalar in [−1.0, 1.0] to each entire cell. No distance is computed — jitter only changes which seed is closest but never changes the hash. This mode spans the <strong>full symmetric range</strong> regardless of jitter.',
-    bounds: { min: -1.0, max: 1.0 },
-    jitterMaxes: [[0.00, 1.0],[0.25, 1.0],[0.50, 1.0]],
-    jitterMins:  [[0.00, -1.0],[0.25,-1.0],[0.50,-1.0]],
+  Distance2Mul: {
+    label: 'Distance2Mul',
+    formulaHTML: '<span class="var-const">(</span><span class="var-d0">d₀</span> <span class="var-const">×</span> <span class="var-d1">d₁</span><span class="var-const">) − 1.0</span>',
+    explanation: 'Multiplies the closest distance <strong>d₀</strong> by the second-closest distance <strong>d₁</strong>, then subtracts 1.0. At zero jitter, the product is small near cell centers but climbs near borders. Because both distances are usually less than 1.0, their product pulls the value deep into negative territory, keeping the range <strong>mostly negative</strong> unless with high jitter.',
+    bounds: { min: -1.0, max: 0.5 },
+    jitterMaxes: [[0.00, -0.5], [0.25, -0.2], [0.50, 0.25]],
+    jitterMins:  [[0.00, -1.0], [0.25, -1.0], [0.50, -1.0]],
+  },
+  Distance2Div: {
+    label: 'Distance2Div',
+    formulaHTML: '<span class="var-const">(</span><span class="var-d0">d₀</span> <span class="var-const">/</span> <span class="var-d1">d₁</span><span class="var-const">) − 1.0</span>',
+    explanation: 'Divides the closest distance <strong>d₀</strong> by the second-closest distance <strong>d₁</strong>, then subtracts 1.0. Because d₀ is by definition always less than or equal to d₁, the ratio d₀/d₁ is bounded between 0.0 and 1.0. Subtracting 1.0 shifts this range down, making the result <strong>strictly negative</strong> spanning from <strong>−1.0 to 0.0</strong> across all jitter values.',
+    bounds: { min: -1.0, max: 0.0 },
+    jitterMaxes: [[0.00, 0.0],  [0.25, 0.0],  [0.50, 0.0]],
+    jitterMins:  [[0.00, -1.0], [0.25, -1.0], [0.50, -1.0]],
   },
 };
 
@@ -1126,7 +1154,7 @@ const PALETTES = {
 };
 
 // ─── State ─────────────────────────────────────────────────────────────────────
-let currentCellType = 'Distance';
+let currentCellType = 'CellValue';
 let currentPalette  = 'Void';
 let mouseX = 0, mouseY = 0, hoverActive = false;
 
@@ -1197,7 +1225,7 @@ function setupCellTabs() {
       drawNoise();
     });
   });
-  document.querySelector(`.cell-btn[data-value="Distance"]`).click();
+  document.querySelector(`.cell-btn[data-value="CellValue"]`).click();
 }
 
 // ─── Hash ─────────────────────────────────────────────────────────────────────
@@ -1210,11 +1238,13 @@ function hash2D(x, y) {
 // ─── Compute output for a cell type ──────────────────────────────────────────
 function computeOutput(cellType, d0, d1, cellVal) {
   switch(cellType) {
+    case 'CellValue':   return cellVal;
     case 'Distance':    return d0 - 1.0;
     case 'Distance2':   return d1 - 1.0;
     case 'Distance2Add':return (d0 + d1) * 0.5 - 1.0;
     case 'Distance2Sub':return (d1 - d0) - 1.0;
-    case 'CellValue':   return cellVal;
+    case 'Distance2Mul':return (d0 * d1) - 1.0;
+    case 'Distance2Div':return (d1 > 0.00001) ? (d0 / d1) - 1.0 : -1.0; // Safe division check against 0 to avoid division by zero anomalies
     default:            return 0;
   }
 }
